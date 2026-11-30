@@ -1,13 +1,13 @@
 class DailyNotifier {
   constructor({
-    Notification,
+    desktopNotifications,
     loadState = () => ({}),
     saveState = async () => {},
     onOpen = () => {},
     onError = () => {},
   }) {
     Object.assign(this, {
-      Notification,
+      desktopNotifications,
       loadState,
       saveState,
       onOpen,
@@ -15,7 +15,6 @@ class DailyNotifier {
     });
     this.busy = false;
     this.error = null;
-    this.active = new Set();
   }
   async tick(settings, projects, now = new Date()) {
     if (this.busy || !settings?.enabled) return;
@@ -30,27 +29,24 @@ class DailyNotifier {
       if (state.lastDay === day) return;
       const running = projects.filter((p) => p.desiredRunning);
       if (!running.length) return;
-      if (!this.Notification?.isSupported())
+      if (!this.desktopNotifications?.isSupported())
         throw new Error("当前平台不支持原生通知，请检查系统通知权限");
       // Persist the local-day marker before showing; repeated DST hours and restarts cannot duplicate reminders.
       await this.saveState({ ...state, lastDay: day });
+      this.error = null;
       for (const project of running) {
         const retrying = project.status === "retrying";
-        const notification = new this.Notification({
+        this.desktopNotifications.show({
           title: "Never Stop",
           body: `${project.name || project.root}：${retrying ? "正在自动重试" : "仍在运行"}。点击打开项目。`,
+        }, {
+          click: () => this.onOpen(project.id),
+          failed: (error) => {
+            this.error = `系统通知发送失败：${error}`;
+            this.onError(this.error);
+          },
         });
-        this.active.add(notification);
-        notification.on("click", () => this.onOpen(project.id));
-        notification.on("close", () => this.active.delete(notification));
-        notification.on("failed", (_event, error) => {
-          this.active.delete(notification);
-          this.error = `系统通知发送失败：${error}`;
-          this.onError(this.error);
-        });
-        notification.show();
       }
-      this.error = null;
     } catch (e) {
       this.error = e.message;
       this.onError(this.error);

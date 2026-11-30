@@ -14,7 +14,7 @@ test('Vantage owns one page-independent Never Stop service and releases its runn
     legacyDir,
     appVersion: '1.0.88',
     safeStorage: { isEncryptionAvailable: () => false },
-    Notification: { isSupported: () => false },
+    desktopNotifications: { isSupported: () => false },
     pickDirectory: async () => null,
     testNotification: async () => ({ status: 'requested' }),
     onOpen: () => {},

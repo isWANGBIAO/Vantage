@@ -16,6 +16,7 @@ from src.utils.data_loader import DataLoader
 from src.utils.sensitive_data import register_runtime_log_path_prefixes
 
 from . import camera as _camera
+from . import desktop_notifications
 from . import face as _face
 from . import media as _media
 from . import plots as _plots
@@ -135,6 +136,7 @@ async def startup_event():
             state.screenshots_path,
             state_path=Path(Config.get_runtime_dir()) / FOCUS_PRESENCE_STATE_FILENAME,
             photo_path_publisher=_media._publish_presence_photo_path,
+            sedentary_notification_publisher=desktop_notifications.publish_sedentary,
         )
         _face.prewarm_runtime_models()
 
@@ -198,15 +200,21 @@ async def shutdown_event():
 async def lifespan(_app):
     from . import application
 
-    await startup_event()
+    # Keep the launch token in the private channel, not the environment of
+    # subsequently spawned prompt or analysis tools.
+    desktop_notifications.configure(os.environ.pop(desktop_notifications.TOKEN_ENV, None))
     try:
-        await application.start()
-        yield
-    finally:
+        await startup_event()
         try:
-            await application.stop()
+            await application.start()
+            yield
         finally:
-            await shutdown_event()
+            try:
+                await application.stop()
+            finally:
+                await shutdown_event()
+    finally:
+        desktop_notifications.configure()
 
 def sleep_while_running(seconds: float):
     deadline = time.monotonic() + max(0.0, seconds)

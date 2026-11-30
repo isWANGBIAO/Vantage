@@ -3,7 +3,6 @@ from .screenshot.take_a_screenshot import take_and_save_screenshots
 import json
 import math
 import os
-import subprocess
 import sys
 import tempfile
 import threading
@@ -32,6 +31,7 @@ class Monitor:
         screenshots_path,
         state_path=None,
         photo_path_publisher=None,
+        sedentary_notification_publisher=None,
     ):
         self.camera = camera
         self.paths = paths
@@ -39,6 +39,7 @@ class Monitor:
         self.screenshots_path = screenshots_path
         self.state_path = Path(state_path) if state_path is not None else None
         self.photo_path_publisher = photo_path_publisher
+        self.sedentary_notification_publisher = sedentary_notification_publisher
 
         base_dir = self.photos_path
         print(f"Time {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} BASE_DIR: {base_dir}")
@@ -831,11 +832,7 @@ class Monitor:
                     if self.last_notification_time is None or (
                         current_time - self.last_notification_time
                     ) >= self.notification_interval:
-                        threading.Thread(
-                            target=self.send_sedentary_notification,
-                            args=(int(sit_duration // 60),),
-                            daemon=True,
-                        ).start()
+                        self.send_sedentary_notification(int(sit_duration // 60))
                         self.last_notification_time = current_time
 
                 print(f"Time {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} take_and_save_screenshots()")
@@ -891,40 +888,8 @@ class Monitor:
         return observation_status
 
     def send_sedentary_notification(self, minutes):
-        print(f"Sending sedentary notification for {minutes} minutes of continuous sitting.")
-        try:
-            message = f"你已经连续工作了 {minutes} 分钟了！请起立活动一下，走动走动喝口水，防止病痛、保护视力。"
-            title = "AI 健康管家 (久坐提醒)"
-            if sys.platform == "darwin":
-                subprocess.run(
-                    [
-                        "osascript",
-                        "-e",
-                        f"display notification {json.dumps(message, ensure_ascii=False)} "
-                        f"with title {json.dumps(title, ensure_ascii=False)}",
-                    ],
-                    check=False,
-                )
-                return
-
-            if sys.platform != "win32":
-                subprocess.run(["notify-send", title, message], check=False)
-                return
-
-            ps_script = f"""
-            Add-Type -AssemblyName System.Windows.Forms
-            $notify = New-Object System.Windows.Forms.NotifyIcon
-            $notify.Icon = [System.Drawing.SystemIcons]::Warning
-            $notify.BalloonTipIcon = 'Warning'
-            $notify.BalloonTipTitle = '{title}'
-            $notify.BalloonTipText = '{message}'
-            $notify.Visible = $True
-            $notify.ShowBalloonTip(10000)
-            Start-Sleep -Seconds 10
-            $notify.Dispose()
-            """
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], startupinfo=startupinfo)
-        except Exception as e:
-            print(f"Notification error: {e}")
+        if self.sedentary_notification_publisher is not None:
+            try:
+                self.sedentary_notification_publisher(minutes)
+            except Exception as error:
+                print(f"Desktop notification handoff error: {error}", file=sys.stderr)

@@ -37,6 +37,7 @@ from src.backend import (
     camera,
     chat,
     clothing,
+    desktop_notifications,
     face,
     finance_data,
     finance_recommendations,
@@ -72,6 +73,7 @@ app.add_middleware(security.LoopbackAccessMiddleware)
 ROUTE_MODULES = (
     settings,
     clothing,
+    desktop_notifications,
     body_analysis,
     camera,
     system,

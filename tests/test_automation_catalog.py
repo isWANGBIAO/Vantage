@@ -81,6 +81,9 @@ EXPECTED_OPERATION_NAMES = {
 
 FRONTEND_PLUMBING_ROUTES = {
     "/api/v1/camera/stream",
+    # Main-process notification transport, inaccessible to CLI/MCP and the renderer.
+    "/api/v1/internal",
+    "/api/v1/internal/desktop-notifications/drain",
 }
 
 
@@ -234,6 +237,7 @@ def test_catalog_api_routes_exist_and_cover_every_frontend_api_call():
     assert ("POST", "/api/v1/camera/frame") not in catalog_routes
     assert "/api/v1/camera/frame" not in {operation.path for operation in OPERATIONS}
     assert "/api/v1/camera/stream" not in {operation.path for operation in OPERATIONS}
+    assert "/api/v1/internal/desktop-notifications/drain" not in {operation.path for operation in OPERATIONS}
     assert "/api/v1/media/image" not in {operation.path for operation in OPERATIONS}
     assert "/api/v1/action-plan/source-revision" in {operation.path for operation in OPERATIONS}
 

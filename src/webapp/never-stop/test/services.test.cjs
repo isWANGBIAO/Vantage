@@ -7,6 +7,7 @@ const { ResourceStore, startResourceBroker } = require("../core/resources.cjs");
 const { requestResource } = require("../core/resource-helper.cjs");
 const { discoverProjects } = require("../core/discovery.cjs");
 const { DailyNotifier } = require("../core/notifications.cjs");
+const { createDesktopNotifications } = require("../../src/utils/desktopNotifications.cjs");
 const safeStorage = {
   isEncryptionAvailable: () => true,
   encryptString: (s) => Buffer.from(s).map((x) => x ^ 177),
@@ -145,7 +146,7 @@ test("daily native notifications distinguish retrying and exclude paused once pe
   const state = {};
   let saves = 0;
   const notifier = new DailyNotifier({
-    Notification,
+    desktopNotifications: createDesktopNotifications({ Notification }),
     loadState: () => state,
     saveState: async (s) => {
       Object.assign(state, s);
@@ -204,7 +205,7 @@ test("credential text is redacted from helper output and repeated errors", async
 test("unsupported notifications return truthful error without marking as delivered", async () => {
   let persisted = false;
   const notifier = new DailyNotifier({
-    Notification: { isSupported: () => false },
+    desktopNotifications: { isSupported: () => false },
     saveState: async () => {
       persisted = true;
     },

@@ -25,8 +25,10 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
+const { randomBytes } = require('node:crypto');
 const { resolveBackendConnection, buildConnectionUrl } = require('./src/utils/backendConnection.cjs');
-const { createBackendJsonRequester } = require('./src/utils/backendTransport.cjs');
+const { createBackendJsonRequester, createDesktopNotificationsRequester } = require('./src/utils/backendTransport.cjs');
+const { createDesktopNotifications, startSedentaryNotifications, isDesktopNotificationToken } = require('./src/utils/desktopNotifications.cjs');
 const { APP_SCHEME, APP_ORIGIN, APP_ENTRY_URL, APP_SCHEME_PRIVILEGES, installAppProtocol, isTrustedAppUrl } = require('./src/utils/appProtocol.cjs');
 
 // Must precede app readiness; no CSP bypass or insecure web preferences.
@@ -48,6 +50,7 @@ const { resolveNeverStopPaths } = require('./src/utils/neverStopPaths.cjs');
 const { createVantageNeverStopService } = require('./never-stop/core/vantage-service.cjs');
 const { retireLegacyStartup } = require('./never-stop/core/legacy-startup.cjs');
 const packageJson = require('./package.json');
+const WINDOWS_APP_USER_MODEL_ID = 'com.vantage.app';
 // A packaged app never trusts a launcher-supplied helper override for its
 // isolation evidence. Development launches keep their existing ownership.
 const updateQuitRelay = isUpdateQuitRelay({ platform: process.platform, isPackaged: app.isPackaged, argv: process.argv });
@@ -105,6 +108,8 @@ const MAIN_PROCESS_COPY = {
         trayQuit: 'Quit',
         legacyRootTitle: 'Select Legacy Vantage Source Folder',
         startupErrorTitle: 'Vantage failed to start',
+        sedentaryTitle: 'Vantage · Time to Move',
+        sedentaryBody: minutes => `You have been sitting for ${minutes} minutes. Stand up and take a short break.`,
     },
     'zh-CN': {
         trayShowWindow: '显示窗口',
@@ -112,6 +117,8 @@ const MAIN_PROCESS_COPY = {
         trayQuit: '退出',
         legacyRootTitle: '选择旧版 Vantage 源目录',
         startupErrorTitle: 'Vantage 启动失败',
+        sedentaryTitle: 'Vantage · 久坐提醒',
+        sedentaryBody: minutes => `你已连续坐了 ${minutes} 分钟，起来活动一下吧。`,
     },
 };
 
@@ -128,7 +135,24 @@ let neverStopServicePromise = null;
 let neverStopInitError = null;
 let neverStopBridge = null;
 let neverStopQuitGate = null;
-const neverStopNotifications = new Set();
+const notificationLifetime = new AbortController();
+const desktopNotifications = createDesktopNotifications({
+    Notification,
+    onError: error => log.warn('System notification failed', error),
+});
+
+function watchSedentaryNotifications(token) {
+    if (!isDesktopNotificationToken(token) || !desktopNotifications.isSupported()) return;
+    startSedentaryNotifications({
+        drain: createDesktopNotificationsRequester({ connection: backendConnection, token }),
+        show: minutes => {
+            const { sedentaryTitle, sedentaryBody } = getMainProcessCopy();
+            desktopNotifications.show({ title: sedentaryTitle, body: sedentaryBody(minutes) });
+        },
+        onError: () => log.warn('Local desktop notification bridge is temporarily unavailable'),
+        signal: notificationLifetime.signal,
+    });
+}
 
 function openNeverStopPage(projectId) {
     if (!mainWindow || mainWindow.isDestroyed()) createWindow();
@@ -157,20 +181,20 @@ async function pickNeverStopDirectory(create) {
 }
 
 function testNeverStopNotification() {
-    if (!Notification.isSupported()) throw new Error('当前平台不支持原生通知，请检查系统设置');
+    if (!desktopNotifications.isSupported()) throw new Error('当前平台不支持原生通知，请检查系统设置');
     return new Promise((resolve, reject) => {
-        const notification = new Notification({ title: 'Vantage · Never Stop', body: '这是一条测试提醒。点击返回项目。' });
-        neverStopNotifications.add(notification);
         const timer = setTimeout(() => resolve({ status: 'requested', message: '已请求系统通知；请核对通知中心。' }), 2000);
-        notification.once('show', () => { clearTimeout(timer); resolve({ status: 'shown', message: '系统已确认显示通知。' }); });
-        notification.once('failed', (_event, error) => {
+        const failed = error => {
             clearTimeout(timer);
-            neverStopNotifications.delete(notification);
             reject(new Error(`系统通知失败：${error}`));
-        });
-        notification.on('click', () => openNeverStopPage());
-        notification.on('close', () => neverStopNotifications.delete(notification));
-        notification.show();
+        };
+        try {
+            desktopNotifications.show({ title: 'Vantage · Never Stop', body: '这是一条测试提醒。点击返回项目。' }, {
+                click: () => openNeverStopPage(),
+                shown: () => { clearTimeout(timer); resolve({ status: 'shown', message: '系统已确认显示通知。' }); },
+                failed,
+            });
+        } catch (error) { failed(error); }
     });
 }
 
@@ -199,7 +223,7 @@ function getPlatformDescriptor() {
             pickLegacyRoot: true,
             launchAtLogin: shouldManageLoginItem,
             cameraAccess: true,
-            notifications: Notification.isSupported(),
+            notifications: desktopNotifications.isSupported(),
             minimizeToTray: true,
         },
         backend: { ...backendConnection, rendererOrigin: isDev ? 'http://localhost:5173' : APP_ORIGIN },
@@ -615,8 +639,12 @@ ipcMain.handle('platform:apply-saved-preferences', async (event) => {
 });
 
 ipcMain.on('platform:show-notification', (event, { title, body } = {}) => {
-    if (event.sender === mainWindow?.webContents && Notification.isSupported()) {
-        new Notification({ title: String(title || 'Vantage'), body: String(body || '') }).show();
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow?.webContents.mainFrame
+        || !isTrustedRendererDocument(event.senderFrame?.url) || !desktopNotifications.isSupported()) return;
+    try {
+        desktopNotifications.show({ title: String(title || 'Vantage'), body: String(body || '') });
+    } catch (error) {
+        log.warn('System notification failed', error);
     }
 });
 
@@ -934,6 +962,10 @@ if (updateQuitRelay) {
 
     app.whenReady().then(async () => {
         log.info('App ready, initializing...');
+        if (process.platform === 'win32' && app.isPackaged) {
+            // Match the AppUserModelID assigned to the installer shortcuts.
+            app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
+        }
         const logGraphicsStatus = () => {
             log.info(`Graphics feature status: ${JSON.stringify(app.getGPUFeatureStatus())}`);
         };
@@ -977,7 +1009,7 @@ if (updateQuitRelay) {
             ...neverStopPaths,
             appVersion: app.getVersion(),
             safeStorage,
-            Notification,
+            desktopNotifications,
             pickDirectory: pickNeverStopDirectory,
             testNotification: testNeverStopNotification,
             onOpen: openNeverStopPage,
@@ -999,11 +1031,15 @@ if (updateQuitRelay) {
 
         if (shouldLaunchBundledBackend) {
             try {
+                const notificationToken = randomBytes(32).toString('hex');
                 await requestMacosCameraAccess();
                 const backendBootstrap = await ensureBundledBackendReady({
                     isDev: false,
                     runtimePaths,
-                    env: process.env,
+                    env: {
+                        ...process.env,
+                        VANTAGE_DESKTOP_NOTIFICATION_TOKEN: notificationToken,
+                    },
                     resourcesPath: process.resourcesPath,
                     platform: process.platform,
                     logger: log,
@@ -1027,6 +1063,7 @@ if (updateQuitRelay) {
                 } catch (error) {
                     log.warn(`Failed to load shared settings from backend: ${error.message}`);
                 }
+                if (backendBootstrap.started) watchSedentaryNotifications(notificationToken);
                 await startRendererCameraFrameBridge();
             } catch (error) {
                 backendFailed(error);
@@ -1040,6 +1077,7 @@ if (updateQuitRelay) {
             }
         } else {
             log.info('Development Electron flow detected, backend launch remains external');
+            watchSedentaryNotifications(process.env.VANTAGE_DESKTOP_NOTIFICATION_TOKEN);
         }
 
         app.on('activate', () => {
@@ -1064,6 +1102,7 @@ app.on('before-quit', event => {
     }
     log.info('App quitting...');
     app.isQuitting = true;
+    notificationLifetime.abort();
     stopExitObserverHealth();
     crashDiagnostics?.beginShutdown();
     terminateBundledBackendProcess(bundledBackendProcess, {

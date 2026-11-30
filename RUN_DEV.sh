@@ -178,6 +178,9 @@ fi
 "$BOOTSTRAP_PYTHON" "$BACKEND_RUNTIME_SIGNER" "${backend_sign_args[@]}"
 
 echo "[2/4] Starting backend..."
+# The source backend and Electron share a fresh, process-only channel token.
+VANTAGE_DESKTOP_NOTIFICATION_TOKEN="$("$BOOTSTRAP_PYTHON" -c 'import secrets; print(secrets.token_hex(32))')"
+export VANTAGE_DESKTOP_NOTIFICATION_TOKEN
 mkdir -p "${PROJECT_ROOT}/logs"
 "$BOOTSTRAP_PYTHON" - "$BACKEND_RUNTIME_LOCK_RUNNER" "$PROJECT_ROOT" "$BACKEND_RUNTIME_PYTHON" <<'PY'
 import os

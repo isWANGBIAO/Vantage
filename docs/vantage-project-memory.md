@@ -18,6 +18,7 @@ Vantage 是公开仓库。不要将用户的私有提示词、聊天内容、照
 - HTTP 服务和既有配置服务是设置与业务数据的权威入口。src/core/user_config.py 负责配置验证/脱敏和 JSON 持久化；src/core/config.py 根据应用模式与环境变量解析用户数据、配置、历史、日志、缓存等目录。不要假定或硬编码某台机器上的绝对路径。
 - 已安装 Windows 应用把 CLI/MCP 分流到现有 VantageBackend.exe；不应启动 Electron 窗口、第二个 Python runtime 或第二个 API 服务。服务端入口和 PyInstaller 配置分别见 src/scripts/run_server_background.py 与 src/core/backend_runtime_packaging.py。
 - MCP 默认使用本地 stdio。启动 Vantage MCP 前须确保现有 Vantage 后端已运行；MCP 只复用它。协议数据走 stdout，诊断信息走 stderr。
+- 桌面系统通知统一由 Electron 主进程发送。久坐计时仍由后端负责，经仅允许桌面主进程访问的本地临时队列交付；窗口隐藏时仍有效，不调用 PowerShell，不向浏览器页面转发，也不持久化通知事件。Never Stop 每日通知、测试通知共用同一发送器。
 - Windows 覆盖安装先请求已安装的 Vantage 正常退出，沿用托盘退出的清理路径。旧版不支持此请求，可从托盘手动正常退出；超时才强制结束本次安装目录内匹配的进程。强制结束仍可能触发下次启动的未正常退出提示，不篡改诊断记录。
 
 ## 使用入口

@@ -12,13 +12,14 @@ from src.backend import health as _backend_health
 from src.backend import runtime as _backend_runtime
 
 
-def _make_monitor(tmp_path, *, state_path=None):
+def _make_monitor(tmp_path, *, state_path=None, sedentary_notification_publisher=None):
     return Monitor(
         camera=None,
         paths={},
         photos_path=str(tmp_path),
         screenshots_path=str(tmp_path),
         state_path=state_path,
+        sedentary_notification_publisher=sedentary_notification_publisher,
     )
 
 
@@ -122,7 +123,8 @@ def test_only_one_timer_can_be_active_for_every_presence_transition(tmp_path):
 
 
 def test_sedentary_notification_excludes_away_time(tmp_path):
-    monitor = _make_monitor(tmp_path)
+    publish = Mock()
+    monitor = _make_monitor(tmp_path, sedentary_notification_publisher=publish)
     monitor.sedentary_threshold = 100.0
     _record(monitor, True, 100.0)
     _record(monitor, False, 110.0)
@@ -139,12 +141,30 @@ def test_sedentary_notification_excludes_away_time(tmp_path):
             "src.manager.manager_main.time.time",
             side_effect=[250.0, 250.0],
         ),
-        patch("src.manager.manager_main.threading.Thread") as thread_class,
     ):
         assert monitor.run_task() == monitor.PRESENT
 
     assert monitor.focus_elapsed_seconds == 60.0
-    thread_class.assert_not_called()
+    publish.assert_not_called()
+
+
+def test_sedentary_notification_handoff_preserves_repeat_interval(tmp_path):
+    publish = Mock()
+    monitor = _make_monitor(tmp_path, sedentary_notification_publisher=publish)
+    monitor.sedentary_threshold = 60.0
+    monitor.notification_interval = 120.0
+    _record(monitor, True, 100.0)
+
+    with (
+        patch("src.manager.manager_main.get_location", return_value=(0.0, 0.0)),
+        patch("src.manager.manager_main.take_photo", return_value=(True, None)),
+        patch("src.manager.manager_main.take_and_save_screenshots", return_value=None),
+        patch("src.manager.manager_main.time.time", side_effect=[160.0, 160.0, 220.0, 220.0, 280.0, 280.0]),
+    ):
+        for _ in range(3):
+            assert monitor.run_task() == monitor.PRESENT
+
+    assert [call.args for call in publish.call_args_list] == [(1,), (3,)]
 
 
 def test_stale_gap_freezes_at_cutoff_and_resumes_without_reset_or_catch_up(

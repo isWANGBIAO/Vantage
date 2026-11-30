@@ -16,7 +16,7 @@ async function createVantageNeverStopService({
   legacyDir,
   appVersion = null,
   safeStorage,
-  Notification,
+  desktopNotifications,
   pickDirectory = async () => null,
   testNotification = async () => { throw Error("Notifications are unavailable"); },
   onOpen = () => {},
@@ -136,7 +136,7 @@ async function createVantageNeverStopService({
 
     const notificationState = path.join(dataDir, "notifications.json");
     notifier = new DailyNotifier({
-      Notification,
+      desktopNotifications,
       loadState: async () => JSON.parse(await readText(notificationState, "{}")),
       saveState: state => atomicWrite(notificationState, JSON.stringify(state)),
       onOpen,

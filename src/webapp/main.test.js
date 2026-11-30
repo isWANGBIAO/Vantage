@@ -140,6 +140,13 @@ test('Electron main process loads the bounded logger factory but starts with a n
   );
 });
 
+test('Windows notification identity matches the start-menu shortcut without reading stripped packaged metadata', () => {
+  const appId = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).build.appId;
+  const match = mainSource.match(/const WINDOWS_APP_USER_MODEL_ID = '([^']+)'/);
+  assert.equal(match?.[1], appId);
+  assert.match(mainSource, /app\.setAppUserModelId\(WINDOWS_APP_USER_MODEL_ID\)/);
+});
+
 test('the installer command follows the normal quit gate without reopening a window', () => {
   const handler = mainSource.slice(mainSource.indexOf("app.on('second-instance'"));
   const quitCommand = handler.slice(0, handler.indexOf("log.info('Second instance detected"));

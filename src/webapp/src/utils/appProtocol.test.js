@@ -112,6 +112,20 @@ test('proxy never follows a redirect or exposes its destination to the renderer'
   });
 }));
 
+test('the renderer cannot proxy an internal desktop request', async () => withAssets(async ({ bundle }) => {
+  let requests = 0;
+  const handle = createAppProtocolHandler({
+    assetRoot: bundle,
+    connection: { baseUrl: 'http://127.0.0.1:8000' },
+    fetchBackend: () => { requests++; },
+  });
+  const response = await handle(trustedRequest('/api/v1/internal/desktop-notifications/drain', {
+    method: 'POST', headers: { 'X-Vantage-Desktop-Notification-Token': 'test-token' },
+  }));
+  assert.equal(response.status, 404);
+  assert.equal(requests, 0);
+}));
+
 test('HEAD media proxy preserves file length without forwarding a body or credentials', async () => withAssets(async ({ bundle }) => {
   await withBackend((_request, response) => {
     response.setHeader('content-type', 'image/jpeg');

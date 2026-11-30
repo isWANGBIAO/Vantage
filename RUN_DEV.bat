@@ -50,6 +50,13 @@ if errorlevel 1 (
 )
 
 echo [2/4] Starting the locked backend...
+rem The source backend and Electron share a fresh, process-only channel token.
+set "VANTAGE_DESKTOP_NOTIFICATION_TOKEN="
+for /f %%I in ('%BOOTSTRAP_PYTHON% -c "import secrets; print(secrets.token_hex(32))"') do set "VANTAGE_DESKTOP_NOTIFICATION_TOKEN=%%I"
+if not defined VANTAGE_DESKTOP_NOTIFICATION_TOKEN (
+    echo       Could not initialize the desktop notification channel
+    exit /b 1
+)
 if not exist "%PROJECT_ROOT%logs" mkdir "%PROJECT_ROOT%logs"
 "%BOOTSTRAP_PYTHON%" "%BACKEND_RUNTIME_BACKGROUND_LAUNCHER%" --project-root "%PROJECT_ROOT_ARG%" --lock-runner "%BACKEND_RUNTIME_LOCK_RUNNER%" --backend-python "%BACKEND_RUNTIME_PYTHON%"
 if errorlevel 1 (

@@ -76,6 +76,8 @@ function createAppProtocolHandler({ assetRoot, connection, waitUntilReady = asyn
             return errorResponse(403, 'Untrusted app request.');
         }
         const method = request.method.toUpperCase();
+        // Main-process-only endpoints are never proxied into the renderer.
+        if (pathname.startsWith('/api/v1/internal/')) return errorResponse(404, 'Unknown app resource.');
         if (pathname.startsWith('/api/v1/') || pathname.startsWith('/static/')) {
             if (!verifyRequest(request)) return errorResponse(403, 'Untrusted backend request.');
             if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(method)
