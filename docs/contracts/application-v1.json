@@ -213,6 +213,22 @@
               "default": null,
               "title": "Reasoning Effort"
             },
+            "output_language": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "zh-CN",
+                    "en-US"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Output Language"
+            },
             "input": {
               "additionalProperties": {
                 "type": "string"
@@ -667,6 +683,45 @@
           "title": "ActionPlanJobRequest",
           "type": "object"
         },
+        "ActionPlanLanguageRefresh": {
+          "properties": {
+            "target": {
+              "enum": [
+                "zh-CN",
+                "en-US"
+              ],
+              "title": "Target",
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "pending",
+                "running",
+                "failed"
+              ],
+              "title": "Phase",
+              "type": "string"
+            },
+            "job_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Job Id"
+            }
+          },
+          "required": [
+            "target",
+            "phase"
+          ],
+          "title": "ActionPlanLanguageRefresh",
+          "type": "object"
+        },
         "ActionPlanMetadata": {
           "additionalProperties": true,
           "properties": {
@@ -746,6 +801,22 @@
               ],
               "default": null,
               "title": "Reasoning Effort"
+            },
+            "output_language": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "zh-CN",
+                    "en-US"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Output Language"
             },
             "input": {
               "additionalProperties": {
@@ -942,6 +1013,17 @@
               "type": "null"
             }
           ]
+        },
+        "language_refresh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionPlanLanguageRefresh"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1032,6 +1114,22 @@
               ],
               "default": null,
               "title": "Reasoning Effort"
+            },
+            "output_language": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "zh-CN",
+                    "en-US"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Output Language"
             },
             "input": {
               "additionalProperties": {
@@ -2541,6 +2639,45 @@
     },
     "SchedulerState": {
       "$defs": {
+        "ActionPlanLanguageRefresh": {
+          "properties": {
+            "target": {
+              "enum": [
+                "zh-CN",
+                "en-US"
+              ],
+              "title": "Target",
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "pending",
+                "running",
+                "failed"
+              ],
+              "title": "Phase",
+              "type": "string"
+            },
+            "job_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Job Id"
+            }
+          },
+          "required": [
+            "target",
+            "phase"
+          ],
+          "title": "ActionPlanLanguageRefresh",
+          "type": "object"
+        },
         "JobError": {
           "properties": {
             "code": {
@@ -2627,6 +2764,17 @@
             }
           ],
           "title": "Generated Revision"
+        },
+        "language_refresh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionPlanLanguageRefresh"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

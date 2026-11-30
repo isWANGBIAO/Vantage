@@ -51,6 +51,7 @@ import { loadSettingsState, saveSettingsState } from '../utils/settingsState';
 import {
   createActionPlanJobMonitor,
   getActionPlanJobError,
+  getActionPlanLanguageRefreshPhase,
   getCompletedActionPlanJobResult,
   isActiveActionPlanJob,
   isBackgroundActionPlanJob,
@@ -94,8 +95,9 @@ async function writeTextWithFallback(content) {
   }
 }
 
-function buildMarkdownPlaceholder(title, body) {
-  return [title, '', body].join('\n');
+function getPanelContent(content, placeholder, t) {
+  if (!placeholder) return content;
+  return [t(`action_plan.placeholder.${placeholder}.title`), '', t(`action_plan.placeholder.${placeholder}.body`)].join('\n');
 }
 
 function renderMarkdownOrText(contentState, t) {
@@ -173,10 +175,16 @@ function buildPlanFullInput(systemPrompt, analysisPrompt, analysisReply, planPro
 
 export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
   const { effectiveLanguage, t } = useDisplayLanguage();
+  const tRef = useRef(t);
+  const languageRef = useRef(effectiveLanguage);
+  tRef.current = t;
+  languageRef.current = effectiveLanguage;
   const [analysisContent, setAnalysisContent] = useState('');
   const [analysisThinking, setAnalysisThinking] = useState('');
   const [planContent, setPlanContent] = useState('');
   const [planThinking, setPlanThinking] = useState('');
+  const [placeholders, setPlaceholders] = useState({ analysis: 'connecting', plan: 'waiting' });
+  const [outputLanguage, setOutputLanguage] = useState(null);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [analysisPrompt, setAnalysisPrompt] = useState('');
   const [planPrompt, setPlanPrompt] = useState('');
@@ -196,6 +204,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
   const [checkIntervalMinutes, setCheckIntervalMinutes] = useState(null);
   const [intervalDraft, setIntervalDraft] = useState('60');
   const [autoRefreshStatus, setAutoRefreshStatus] = useState('');
+  const [languageRefresh, setLanguageRefresh] = useState(null);
   const [savingInterval, setSavingInterval] = useState(false);
   const [jobsReady, setJobsReady] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -205,6 +214,10 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
   const completedJobIdRef = useRef(null);
   const truncatedJobIdRef = useRef(null);
   const planDateRef = useRef(null);
+  const committedPlanRef = useRef(null);
+  const displayingCommittedPlanRef = useRef(false);
+  const languageRefreshRef = useRef(null);
+  const hiddenStreamJobIdRef = useRef(null);
   const currentSectionRef = useRef('analysis');
   const [liveDurationNowMs, setLiveDurationNowMs] = useState(() => Date.now());
 
@@ -300,24 +313,19 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     const savedStats = data.meta?.stats;
     const savedInput = data.meta?.input || {};
 
-    setAnalysisContentWithRef(
-      analysisBody || buildMarkdownPlaceholder(
-        t('action_plan.placeholder.analysis_unavailable.title'),
-        t('action_plan.placeholder.analysis_unavailable.body'),
-      ),
-    );
+    setAnalysisContentWithRef(analysisBody);
     if (!keepThinking) setAnalysisThinking('');
-    setPlanContentWithRef(
-      planBody || buildMarkdownPlaceholder(
-        t('action_plan.placeholder.plan_unavailable.title'),
-        t('action_plan.placeholder.plan_unavailable.body'),
-      ),
-    );
+    setPlanContentWithRef(planBody);
     if (!keepThinking) setPlanThinking('');
+    setPlaceholders({ analysis: analysisBody ? null : 'analysis_unavailable', plan: planBody ? null : 'plan_unavailable' });
+    const savedLanguage = data.meta?.output_language;
+    setOutputLanguage(['en-US', 'zh-CN'].includes(savedLanguage) ? savedLanguage : null);
     setSystemPrompt(savedInput.system_prompt || '');
     setAnalysisPrompt(savedInput.analysis_prompt || '');
     setPlanPrompt(savedInput.plan_prompt || '');
     const complete = Boolean(analysisBody.trim() && planBody.trim());
+    displayingCommittedPlanRef.current = complete;
+    if (complete) committedPlanRef.current = data;
     setAnalysisReplyReady(complete);
     setPlanReplyReady(complete);
     setCopiedKey('');
@@ -330,7 +338,20 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
             total_tokens: 0,
           },
     );
-  }, [setAnalysisContentWithRef, setPlanContentWithRef, t]);
+  }, [setAnalysisContentWithRef, setPlanContentWithRef]);
+
+  const handleLanguageRefresh = useCallback((refresh) => {
+    languageRefreshRef.current = refresh;
+    setLanguageRefresh(refresh);
+    if (getActionPlanLanguageRefreshPhase(refresh, languageRef.current)
+      && committedPlanRef.current && !displayingCommittedPlanRef.current) {
+      // A manual stream started before the language was changed is not the
+      // committed plan. Restore the last complete view while the backend queues
+      // the new language, and do not append that old stream into it.
+      hiddenStreamJobIdRef.current = displayedJobIdRef.current;
+      applyLoadedActionPlan(committedPlanRef.current);
+    }
+  }, [applyLoadedActionPlan]);
 
   const copyActionPlanText = useCallback(async (content, key) => {
     if (!content) {
@@ -372,15 +393,13 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         return data;
       }
 
-      setAnalysisContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.welcome.title'),
-        t('action_plan.placeholder.welcome.body'),
-      ));
+      setPlaceholders({ analysis: 'welcome', plan: 'waiting' });
+      committedPlanRef.current = null;
+      displayingCommittedPlanRef.current = false;
+      setOutputLanguage(null);
+      setAnalysisContentWithRef('');
       setAnalysisThinking('');
-      setPlanContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.waiting.title'),
-        t('action_plan.placeholder.waiting.body'),
-      ));
+      setPlanContentWithRef('');
       setPlanThinking('');
       setSystemPrompt('');
       setAnalysisPrompt('');
@@ -391,20 +410,16 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
       setStats(null);
       return data;
     } catch (err) {
-      if (err.name === 'AbortError') {
+      if (err.name === 'AbortError' || signal.aborted) {
         return { aborted: true };
       }
 
       console.error('Failed to load today plan:', err);
-      setAnalysisContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.load_failed.title'),
-        t('action_plan.placeholder.load_failed.body'),
-      ));
+      setPlaceholders({ analysis: 'load_failed', plan: 'waiting' });
+      setOutputLanguage(null);
+      setAnalysisContentWithRef('');
       setAnalysisThinking('');
-      setPlanContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.waiting.title'),
-        t('action_plan.placeholder.waiting.body'),
-      ));
+      setPlanContentWithRef('');
       setPlanThinking('');
       setSystemPrompt('');
       setAnalysisPrompt('');
@@ -419,7 +434,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         loadAbortControllerRef.current = null;
       }
     }
-  }, [applyLoadedActionPlan, setAnalysisContentWithRef, setPlanContentWithRef, t]);
+  }, [applyLoadedActionPlan, setAnalysisContentWithRef, setPlanContentWithRef]);
 
   const stopGeneration = useCallback(async () => {
     if (!jobMonitorRef.current || isCancelling) return;
@@ -486,14 +501,21 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
   }, []);
 
   const handleJobSnapshot = useCallback((job) => {
+    const t = tRef.current;
     const active = isActiveActionPlanJob(job);
     const background = isBackgroundActionPlanJob(job);
     const newJob = displayedJobIdRef.current !== job.id;
     displayedJobIdRef.current = job.id;
     isGeneratingRef.current = active;
     setIsGenerating(active);
+    const keepCommittedPlan = Boolean(committedPlanRef.current && (
+      hiddenStreamJobIdRef.current === job.id
+      || getActionPlanLanguageRefreshPhase(languageRefreshRef.current, languageRef.current)
+    ));
+    if (active && !background && keepCommittedPlan) hiddenStreamJobIdRef.current = job.id;
 
-    if (newJob && active && !background) {
+    if (newJob && active && !background && !keepCommittedPlan) {
+      displayingCommittedPlanRef.current = false;
       currentSectionRef.current = 'analysis';
       setAnalysisThinking('');
       setPlanThinking('');
@@ -503,14 +525,10 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
       setAnalysisReplyReady(false);
       setPlanReplyReady(false);
       setCopiedKey('');
-      setAnalysisContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.analyzing.title'),
-        t('action_plan.placeholder.analyzing.body'),
-      ));
-      setPlanContentWithRef(buildMarkdownPlaceholder(
-        t('action_plan.placeholder.waiting_analysis.title'),
-        t('action_plan.placeholder.waiting_analysis.body'),
-      ));
+      setPlaceholders({ analysis: 'analyzing', plan: 'waiting_analysis' });
+      setOutputLanguage(null);
+      setAnalysisContentWithRef('');
+      setPlanContentWithRef('');
       setStats({
         speed: '0 t/s',
         total_duration: 0,
@@ -535,7 +553,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
       void refreshChatContextBase();
     } else {
       if (job.status !== 'succeeded') completedJobIdRef.current = job.id;
-      if (!background) {
+      if (!background && !keepCommittedPlan) {
         setAnalysisReplyReady(false);
         setPlanReplyReady(false);
       }
@@ -548,10 +566,14 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         setAutoRefreshStatus(t(background ? 'action_plan.auto.failed' : 'action_plan.job.failed', { error: redactSensitiveText(error) }));
       }
     }
-  }, [applyLoadedActionPlan, refreshChatContextBase, setAnalysisContentWithRef, setPlanContentWithRef, t]);
+  }, [applyLoadedActionPlan, refreshChatContextBase, setAnalysisContentWithRef, setPlanContentWithRef]);
 
   const handleJobEvent = useCallback(async (data, job) => {
     if (isBackgroundActionPlanJob(job)) return;
+    // Once replaced by the committed view, a stream can never resume onto
+    // those saved bodies, even if the user switches back before it completes.
+    if (hiddenStreamJobIdRef.current === job.id) return;
+    const t = tRef.current;
     if (data.truncated === true || data.event_truncated === true) {
       truncatedJobIdRef.current = job.id;
       setAutoRefreshStatus(t('action_plan.job.truncated'));
@@ -560,7 +582,9 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     let { log } = data;
     const appendError = (error) => {
       const text = t('common.error_prefix', { error: redactSensitiveText(getActionPlanJobError(error)) });
-      if (currentSectionRef.current === 'analysis') setAnalysisContentWithRef((prev) => `${prev}\n\n${text}`);
+      const section = currentSectionRef.current;
+      setPlaceholders((prev) => ({ ...prev, [section]: null }));
+      if (section === 'analysis') setAnalysisContentWithRef((prev) => `${prev}\n\n${text}`);
       else setPlanContentWithRef((prev) => `${prev}\n\n${text}`);
     };
     if (data.error) appendError(data.error);
@@ -580,6 +604,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     if (sectionedLog) {
       currentSectionRef.current = sectionedLog.section;
       if (sectionedLog.kind === 'start') {
+        setPlaceholders((prev) => ({ ...prev, [sectionedLog.section]: null }));
         if (sectionedLog.section === 'analysis') {
           setAnalysisContentWithRef('');
           setAnalysisThinking('');
@@ -600,6 +625,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           setStats((prev) => ({ ...prev, ...sectionedLog.content }));
         }
       } else if (sectionedLog.kind === 'content') {
+        setPlaceholders((prev) => prev[sectionedLog.section] ? { ...prev, [sectionedLog.section]: null } : prev);
         if (sectionedLog.section === 'analysis') setAnalysisContentWithRef((prev) => prev + sectionedLog.content);
         else setPlanContentWithRef((prev) => prev + sectionedLog.content);
         const estimatedTokens = Math.max(1, Math.ceil(sectionedLog.content.length * 0.7));
@@ -621,14 +647,16 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     } else if (log.startsWith('STREAM_ERROR:')) {
       appendError(log.slice('STREAM_ERROR:'.length));
     } else if (!log.startsWith('STREAM_DONE:')) {
-      if (currentSectionRef.current === 'analysis') setAnalysisContentWithRef((prev) => prev + `${log}\n`);
+      const section = currentSectionRef.current;
+      setPlaceholders((prev) => prev[section] ? { ...prev, [section]: null } : prev);
+      if (section === 'analysis') setAnalysisContentWithRef((prev) => prev + `${log}\n`);
       else setPlanContentWithRef((prev) => prev + `${log}\n`);
     }
     const waitForRender = createStreamRenderScheduler({
       shouldYield: () => visibilityRef.current && !(typeof document !== 'undefined' && document.hidden),
     });
     await waitForRender();
-  }, [setAnalysisContentWithRef, setPlanContentWithRef, t]);
+  }, [setAnalysisContentWithRef, setPlanContentWithRef]);
 
   const startGeneration = useCallback(async () => {
     if (!jobMonitorRef.current || isGeneratingRef.current || isSubmitting) return;
@@ -680,16 +708,6 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
 
     const controller = new AbortController();
     loadAbortControllerRef.current = controller;
-    setAnalysisContentWithRef(buildMarkdownPlaceholder(
-      t('action_plan.placeholder.connecting.title'),
-      t('action_plan.placeholder.connecting.body'),
-    ));
-    setAnalysisThinking('');
-    setPlanContentWithRef(buildMarkdownPlaceholder(
-      t('action_plan.placeholder.waiting.title'),
-      t('action_plan.placeholder.waiting.body'),
-    ));
-    setPlanThinking('');
 
     const loadCheckInterval = async () => {
       try {
@@ -712,15 +730,16 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     const monitor = createActionPlanJobMonitor({
       onSnapshot: handleJobSnapshot,
       onEvent: handleJobEvent,
+      onLanguageRefresh: handleLanguageRefresh,
       shouldDisplayResult: (job) => isActionPlanJobResultCurrent(job, planDateRef.current),
       onMissingJob: async (job) => {
         isGeneratingRef.current = false;
         setIsGenerating(false);
-        if (!isBackgroundActionPlanJob(job)) {
+        if (!isBackgroundActionPlanJob(job) && hiddenStreamJobIdRef.current !== job.id) {
           setAnalysisReplyReady(false);
           setPlanReplyReady(false);
         }
-        setAutoRefreshStatus(t('action_plan.job.unavailable'));
+        setAutoRefreshStatus(tRef.current('action_plan.job.unavailable'));
         // Job history is process-local, but committed plans survive a backend
         // restart. Recover that saved view without inventing a job outcome.
         const saved = await fetchBackendJson('/api/v1/action-plan/today', {
@@ -734,7 +753,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         }
       },
       onObservationError: (error) => {
-        setAutoRefreshStatus(t('action_plan.job.reconnecting', {
+        setAutoRefreshStatus(tRef.current('action_plan.job.reconnecting', {
           error: redactSensitiveText(getActionPlanJobError(error)),
         }));
       },
@@ -771,7 +790,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         loadAbortControllerRef.current = null;
       }
     };
-  }, [applyLoadedActionPlan, handleJobEvent, handleJobSnapshot, loadTodaysPlan, setAnalysisContentWithRef, setPlanContentWithRef, t]);
+  }, [applyLoadedActionPlan, handleJobEvent, handleJobSnapshot, handleLanguageRefresh, loadTodaysPlan]);
 
   const saveCheckInterval = async () => {
     const value = Number(intervalDraft);
@@ -793,8 +812,9 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     } finally { setSavingInterval(false); }
   };
 
-  const analysisRender = getActionPlanRenderState(analysisContent);
-  const planRender = getActionPlanRenderState(planContent);
+  const analysisRender = getActionPlanRenderState(getPanelContent(analysisContent, placeholders.analysis, t));
+  const planRender = getActionPlanRenderState(getPanelContent(planContent, placeholders.plan, t));
+  const languageRefreshPhase = getActionPlanLanguageRefreshPhase(languageRefresh, effectiveLanguage);
   const analysisFullInputContent = buildAnalysisFullInput(systemPrompt, analysisPrompt);
   const planFullInputContent = buildPlanFullInput(
     systemPrompt,
@@ -1043,6 +1063,12 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         </div>
       </div>
 
+      {languageRefreshPhase && (
+        <div className={languageRefreshPhase === 'failed' ? 'action-plan-warning' : 'action-plan-info'} role="status">
+          {t(`action_plan.language_refresh.${languageRefreshPhase}`)}
+        </div>
+      )}
+
       {promptContextWarning && (
         <div className="action-plan-context-warning" role="alert">
           <AlertTriangle size={18} />
@@ -1111,7 +1137,9 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           >
             {analysisThinking && <ThinkingBlock text={analysisThinking} title={analysisThinkingTitle} />}
             {renderActionPlanRoundNotice(analysisRoundNotice, t)}
-            {renderMarkdownOrText(analysisRender, t)}
+            <div lang={placeholders.analysis ? undefined : outputLanguage || undefined}>
+              {renderMarkdownOrText(analysisRender, t)}
+            </div>
             <div ref={analysisEndRef} />
           </div>
         </div>
@@ -1166,7 +1194,9 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           >
             {planThinking && <ThinkingBlock text={planThinking} title={planThinkingTitle} />}
             {renderActionPlanRoundNotice(planRoundNotice, t)}
-            {renderMarkdownOrText(planRender, t)}
+            <div lang={placeholders.plan ? undefined : outputLanguage || undefined}>
+              {renderMarkdownOrText(planRender, t)}
+            </div>
             <div ref={planEndRef} />
           </div>
         </div>

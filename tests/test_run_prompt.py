@@ -22,7 +22,13 @@ def test_default_today_action_prompt_injects_daily_context_without_a_private_pro
         "{future_planned_rows}",
     ):
         assert marker in prompt
-    assert "# 今日行动计划" in prompt
+    assert "Chinese daily plan" not in prompt
+    english = run_prompt._action_plan_output_contract("en-US", default_today_template=True)
+    chinese = run_prompt._action_plan_output_contract("zh-CN", default_today_template=True)
+    assert "English (en-US)" in english
+    assert "# Today's Action Plan" in english
+    assert "Simplified Chinese (简体中文) (zh-CN)" in chinese
+    assert "# 今日行动计划" in chinese
 
 
 class _FakeLLMClient:
@@ -667,7 +673,8 @@ class RunPromptTests(unittest.TestCase):
             history_dir = temp_path / "history"
             history_dir.mkdir()
             (temp_path / "2_今日行动计划.md").write_text(
-                "Now {current_time}\nPast {past_7_days_rows}\nYesterday {yesterday_data_row}\nToday {today_data_row}",
+                "Now {current_time}\nPast {past_7_days_rows}\nYesterday {yesterday_data_row}"
+                "\nToday {today_data_row}\n旧模板要求用中文。",
                 encoding="utf-8",
             )
             (temp_path / "Prompt_Personal_Info.md").write_text("personal info", encoding="utf-8")
@@ -678,7 +685,9 @@ class RunPromptTests(unittest.TestCase):
 
             stdout = io.StringIO()
 
-            with patch.object(run_prompt.Config, "load_env"), patch.object(
+            with patch.dict(os.environ, {"VANTAGE_ACTION_PLAN_OUTPUT_LANGUAGE": "en-US"}), patch.object(
+                run_prompt, "resolve_action_plan_output_language", return_value="zh-CN",
+            ) as resolve_language, patch.object(run_prompt.Config, "load_env"), patch.object(
                 run_prompt.Config,
                 "get_history_dir",
                 return_value=history_dir,
@@ -693,7 +702,7 @@ class RunPromptTests(unittest.TestCase):
             ), patch.object(
                 run_prompt.DataLoader,
                 "get_system_prompt_content",
-                return_value="system prompt",
+                return_value="system prompt: always reply in Chinese",
             ), patch.object(
                 run_prompt.DataLoader,
                 "resolve_data_path",
@@ -722,10 +731,22 @@ class RunPromptTests(unittest.TestCase):
                 run_prompt.main()
 
             output_lines = stdout.getvalue().splitlines()
+            saved_payload = json.loads(next(history_dir.glob("action_plan_*.json")).read_text(encoding="utf-8"))
 
-        self.assertIn('STREAM_ANALYSIS_SYSTEM:"system prompt"', output_lines)
+        resolve_language.assert_not_called()
+        self.assertEqual(saved_payload["meta"]["output_language"], "en-US")
+        system_prompt = json.loads(
+            next(line.split(":", 1)[1] for line in output_lines if line.startswith("STREAM_ANALYSIS_SYSTEM:"))
+        )
+        self.assertTrue(system_prompt.startswith("system prompt: always reply in Chinese"))
+        self.assertIn("overrides earlier language instructions", system_prompt)
         self.assertTrue(
             any(line.startswith('STREAM_ANALYSIS_PROMPT:"analysis prompt\\n\\n##') for line in output_lines)
+        )
+        analysis_prompt = "".join(
+            json.loads(line.split(":", 1)[1])
+            for line in output_lines
+            if line.startswith("STREAM_ANALYSIS_PROMPT:")
         )
         plan_prompt_payload = "".join(
             json.loads(line.split(":", 1)[1])
@@ -735,7 +756,10 @@ class RunPromptTests(unittest.TestCase):
         self.assertIn("Past past seven rows", plan_prompt_payload)
         self.assertIn("Yesterday yesterday row", plan_prompt_payload)
         self.assertIn("Today today row", plan_prompt_payload)
+        self.assertIn("旧模板要求用中文。", plan_prompt_payload)
         self.assertIn("2026-06-16（周二）: 工作: 去宁波", plan_prompt_payload)
+        self.assertTrue(analysis_prompt.endswith(run_prompt._action_plan_output_contract("en-US")))
+        self.assertTrue(plan_prompt_payload.endswith(run_prompt._action_plan_output_contract("en-US")))
 
         plan_prompt_index = next(
             index for index, line in enumerate(output_lines)
@@ -1283,7 +1307,9 @@ class RunPromptTests(unittest.TestCase):
                 return temp_path / filename
 
             stdout = io.StringIO()
-            with patch.object(run_prompt.Config, "load_env"), patch.object(
+            with patch.dict(os.environ, {"VANTAGE_ACTION_PLAN_OUTPUT_LANGUAGE": "invalid"}), patch.object(
+                run_prompt, "resolve_action_plan_output_language", return_value="zh-CN",
+            ) as resolve_language, patch.object(run_prompt.Config, "load_env"), patch.object(
                 run_prompt.Config,
                 "get_history_dir",
                 return_value=history_dir,
@@ -1307,9 +1333,11 @@ class RunPromptTests(unittest.TestCase):
                 run_prompt.main()
 
         printed = stdout.getvalue()
+        resolve_language.assert_called_once_with()
         self.assertIn("STREAM_PLAN_ERROR:", printed)
         self.assertIn("STREAM_PLAN_PROMPT:", printed)
         self.assertIn("first-round long-term plan", printed)
+        self.assertIn("Simplified Chinese", printed)
         self.assertNotIn("prompt file is missing", printed)
 
     def test_chat_mode_passes_provider_route_to_llm_client(self):
@@ -1725,7 +1753,10 @@ class RunPromptTests(unittest.TestCase):
         self.assertEqual(saved_payload["meta"]["stats"]["total_tokens"], 59)
         self.assertNotIn("historical_total_tokens", saved_payload["meta"]["stats"])
         self.assertEqual(saved_payload["meta"]["stats"]["total_duration"], 3.5)
-        self.assertEqual(saved_payload["meta"]["input"]["system_prompt"], "system prompt")
+        self.assertEqual(
+            saved_payload["meta"]["input"]["system_prompt"],
+            f"system prompt{run_prompt.ACTION_PLAN_SYSTEM_LANGUAGE_POLICY}",
+        )
         self.assertTrue(saved_payload["meta"]["input"]["analysis_prompt"].startswith("analysis prompt"))
         self.assertIn("本轮只输出长期行动计划", saved_payload["meta"]["input"]["analysis_prompt"])
         self.assertTrue(saved_payload["meta"]["input"]["plan_prompt"].startswith("Now "))

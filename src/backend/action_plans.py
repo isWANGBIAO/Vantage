@@ -20,6 +20,7 @@ from fastapi import APIRouter
 
 from .api_contracts import ActionPlanResult
 from src.services.action_plan_jobs import complete_plan, normalize_plan_date
+from src.services.action_plan_language import OUTPUT_LANGUAGE_ENV, OUTPUT_LANGUAGES
 
 router = APIRouter()
 
@@ -294,7 +295,7 @@ def _build_action_plan_data_unavailable_message(missing_sources):
 
 async def create_action_plan_stream(
     request: Optional[ActionPlanRequest] = None, *, staging_directory: Optional[Path] = None,
-    source_revision: Optional[str] = None,
+    source_revision: Optional[str] = None, output_language: Optional[str] = None,
 ):
     run_prompt_args = []
 
@@ -304,10 +305,13 @@ async def create_action_plan_stream(
     # Internal-only output control; it is absent from every request schema.
     env.pop("VANTAGE_ACTION_PLAN_STAGING_DIR", None)
     env.pop("VANTAGE_ACTION_PLAN_SOURCE_REVISION", None)
+    env.pop(OUTPUT_LANGUAGE_ENV, None)
     if staging_directory is not None:
         env["VANTAGE_ACTION_PLAN_STAGING_DIR"] = str(staging_directory)
     if isinstance(source_revision, str) and re.fullmatch(r"[0-9a-f]{64}", source_revision):
         env["VANTAGE_ACTION_PLAN_SOURCE_REVISION"] = source_revision
+    if output_language in OUTPUT_LANGUAGES:
+        env[OUTPUT_LANGUAGE_ENV] = output_language
     env["AI_REASONING_EFFORT"] = _chat._normalize_reasoning_effort(
         request.reasoning_effort if request else None,
     )

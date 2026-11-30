@@ -143,6 +143,17 @@ test('ActionPlan only submits manual jobs and leaves scheduling to the backend',
   assert.equal(actionPlanSource.includes("fetchBackend('/api/action_plan'"), false);
 });
 
+test('switching display language relocalizes status without remounting the job monitor or clearing saved bodies', () => {
+  const observer = actionPlanSource.match(/const monitor = createActionPlanJobMonitor\([\s\S]*?\}, \[(.*?)\]\);/);
+  assert.ok(observer);
+  assert.doesNotMatch(observer[1], /\beffectiveLanguage\b|\bt\b/);
+  assert.match(observer[0], /onLanguageRefresh: handleLanguageRefresh/);
+  assert.ok(actionPlanSource.includes('data.meta?.output_language'));
+  assert.ok(actionPlanSource.includes('getActionPlanLanguageRefreshPhase(languageRefresh, effectiveLanguage)'));
+  assert.ok(actionPlanSource.includes('action_plan.language_refresh.${languageRefreshPhase}'));
+  assert.ok(actionPlanSource.includes('applyLoadedActionPlan(committedPlanRef.current)'));
+});
+
 test('ActionPlan explicitly cancels only from Stop and unmount only stops observation', () => {
   assert.ok(actionPlanSource.includes('await jobMonitorRef.current.cancelActive()'));
   assert.ok(actionPlanSource.includes('monitor.stop()'));
@@ -153,7 +164,7 @@ test('ActionPlan requires complete successful job results before enabling replie
   assert.ok(actionPlanSource.includes('getCompletedActionPlanJobResult(job)'));
   assert.equal(actionPlanSource.includes('setAnalysisReplyReady(Boolean(analysisContentRef.current.trim()))'), false);
   assert.equal(actionPlanSource.includes('setPlanReplyReady(Boolean(planContentRef.current.trim()))'), false);
-  assert.ok(actionPlanSource.includes('if (newJob && active && !background)'));
+  assert.ok(actionPlanSource.includes('if (newJob && active && !background && !keepCommittedPlan)'));
   assert.ok(actionPlanSource.includes('if (isBackgroundActionPlanJob(job)) return;'));
 });
 

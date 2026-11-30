@@ -1039,6 +1039,7 @@ if (updateQuitRelay) {
                     env: {
                         ...process.env,
                         VANTAGE_DESKTOP_NOTIFICATION_TOKEN: notificationToken,
+                        VANTAGE_DESKTOP_SYSTEM_LOCALE: app.getLocale(),
                     },
                     resourcesPath: process.resourcesPath,
                     platform: process.platform,

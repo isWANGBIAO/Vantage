@@ -13,6 +13,11 @@ export function isBackgroundActionPlanJob(job) {
   return job?.trigger !== 'manual';
 }
 
+export function getActionPlanLanguageRefreshPhase(refresh, effectiveLanguage) {
+  if (refresh?.target !== effectiveLanguage || !['en-US', 'zh-CN'].includes(effectiveLanguage)) return null;
+  return ['pending', 'running', 'failed'].includes(refresh.phase) ? refresh.phase : null;
+}
+
 export function getActionPlanJobError(error) {
   return String(error?.message || error?.code || error || 'Action plan generation failed');
 }
@@ -107,6 +112,7 @@ export async function readActionPlanJobEvents(response, {
 export function createActionPlanJobMonitor({
   onSnapshot = () => {},
   onEvent = () => {},
+  onLanguageRefresh = () => {},
   onObservationError = () => {},
   onMissingJob = () => {},
   shouldDisplayResult = () => true,
@@ -189,6 +195,7 @@ export function createActionPlanJobMonitor({
     try {
       const data = await fetchJson(ACTION_PLAN_JOBS_PATH, options);
       if (stopped || version !== selectionVersion) return;
+      onLanguageRefresh(data.language_refresh ?? null);
       const snapshot = data.active || data.jobs?.[0];
       if (snapshot) {
         // A completed run may be followed by another automatic run before the

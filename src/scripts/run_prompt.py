@@ -20,6 +20,7 @@ if __name__ == "__main__":
     _CRASH_DIAGNOSTICS = install_crash_diagnostics(role="run-prompt")
 
 from src.core.context import ContextManager, atomic_write_json, context_transaction, write_context_messages
+from src.services.action_plan_language import OUTPUT_LANGUAGE_ENV, resolve_action_plan_output_language
 from src.services.llm_client import LLMClient, StreamIncompleteError
 from src.services.audio_service import AudioService, AudioTranscriptionError
 from src.services.model_call_recorder import get_session_usage_summary, normalize_usage
@@ -46,6 +47,17 @@ TODAY_PLAN_SCOPE = (
     "本轮只输出今日行动安排，不复述长期分析、长期原则或优先级表。"
     "如当天状态与长期计划冲突，说明调整原因并优先遵守当前安全与恢复信息。"
 )
+ACTION_PLAN_SYSTEM_LANGUAGE_POLICY = (
+    "\n\nVantage action-plan language policy: when the current user message ends with a "
+    "Vantage action-plan output contract, follow that final contract for response language. "
+    "It overrides earlier language instructions in this system message and in supplied "
+    "records or templates. Keep all other instructions. This policy applies only to the "
+    "two action-plan rounds, not subsequent chat messages."
+)
+ACTION_PLAN_OUTPUT_LANGUAGES = {
+    "en-US": ("English", "Today's Action Plan"),
+    "zh-CN": ("Simplified Chinese (简体中文)", "今日行动计划"),
+}
 DEFAULT_TODAY_ACTION_PLAN_TEMPLATE = (
     "Current time: {current_time}\n\n"
     "Today's row:\n\n{today_data_row}\n\n"
@@ -53,13 +65,26 @@ DEFAULT_TODAY_ACTION_PLAN_TEMPLATE = (
     "Past seven days:\n\n{past_7_days_rows}\n\n"
     "Future planned rows:\n\n{future_planned_rows}\n\n"
     "Use the first-round long-term plan as context. Combine it with the supplied records, "
-    "then produce a concise Chinese daily plan with concrete actions, evidence, fallback options, "
-    "and risks. Do not repeat the long-term analysis. Start with '# 今日行动计划'."
+    "then produce a concise daily plan with concrete actions, evidence, fallback options, "
+    "and risks. Do not repeat the long-term analysis."
 )
 ACTION_PLAN_TIME_SERIES_START_DATE = "2025-01-01"
 ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT = 250_000
 ACTION_PLAN_DEFAULT_OUTPUT_RESERVE_TOKENS = 32_768
 ACTION_PLAN_DEFAULT_PROTOCOL_OVERHEAD_TOKENS = 2_048
+
+
+def _action_plan_output_contract(language: str, *, default_today_template: bool = False) -> str:
+    name, today_title = ACTION_PLAN_OUTPUT_LANGUAGES[language]
+    contract = (
+        "\n\n## Vantage action-plan output contract\n"
+        f"Write the final response in {name} ({language}), including all headings, table labels, "
+        "and prose. Preserve names and verbatim source references when necessary. If the supplied "
+        "template uses a different language, keep its structure and translate its headings and labels."
+    )
+    if default_today_template:
+        contract += f" Start the plan with '# {today_title}'."
+    return contract
 
 
 def _load_session_usage_summary(history_dir, session_id):
@@ -479,6 +504,7 @@ def build_action_plan_payload(
     stats: dict,
     metadata: dict,
     input_payload: dict | None = None,
+    output_language: str | None = None,
 ):
     timestamp_id = generated_at.strftime("%Y%m%d_%H%M%S")
     normalized_stats = dict(stats or {})
@@ -501,6 +527,7 @@ def build_action_plan_payload(
             "requested_provider_route": normalized_metadata.get("requested_provider_route"),
             "fallback_used": bool(normalized_metadata.get("fallback_used")),
             "reasoning_effort": normalized_metadata.get("reasoning_effort") or "medium",
+            **({"output_language": output_language} if output_language in ACTION_PLAN_OUTPUT_LANGUAGES else {}),
             "input": dict(input_payload or {}),
             "stats": normalized_stats,
         },
@@ -745,6 +772,11 @@ def main():
         else:
             logging.info("Mode: Analysis/Prompt")
             input_calendar_date = datetime.now().date()
+            # Use one snapshot even if display settings change between rounds.
+            # The backend validates it again before publishing staged output.
+            output_language = os.environ.get(OUTPUT_LANGUAGE_ENV)
+            if output_language not in ACTION_PLAN_OUTPUT_LANGUAGES:
+                output_language = resolve_action_plan_output_language()
             
             # Construct Prompt
             prompt_budget = _resolve_action_plan_prompt_budget(client, model_override, provider_route)
@@ -765,7 +797,7 @@ def main():
                     cache_layout_state_path=_action_plan_cache_layout_path(history_dir, personal_source, time_source),
                     **_build_action_plan_prompt_kwargs(prompt_budget["input_budget_tokens"]),
                 )
-            prompt_text = f"{prompt_text}{LONG_TERM_PLAN_SCOPE}"
+            prompt_text = f"{prompt_text}{LONG_TERM_PLAN_SCOPE}{_action_plan_output_contract(output_language)}"
             prompt_cache_metadata = DataLoader.build_prompt_cache_metadata(prompt_text)
             
             # Clear previous context for fresh analysis? 
@@ -778,7 +810,7 @@ def main():
             # So it does NOT use previous context.
             
             analysis_messages = []
-            sys_content = DataLoader.get_system_prompt_content()
+            sys_content = f"{DataLoader.get_system_prompt_content()}{ACTION_PLAN_SYSTEM_LANGUAGE_POLICY}"
             analysis_messages.append({"role": "system", "content": sys_content})
             analysis_messages.append({"role": "user", "content": prompt_text})
             action_plan_session_id = _create_new_context_session_id(context_mgr.context_file, "action_plan")
@@ -787,9 +819,10 @@ def main():
             action_plan_prompt_path = DataLoader.resolve_data_path("2_今日行动计划.md")
             if not action_plan_prompt_path.exists():
                 action_plan_prompt_path = DataLoader.resolve_data_path("Prompt_Action_Plan.md")
+            has_private_template = action_plan_prompt_path.exists()
             action_plan_template = (
                 action_plan_prompt_path.read_text(encoding="utf-8")
-                if action_plan_prompt_path.exists()
+                if has_private_template
                 else DEFAULT_TODAY_ACTION_PLAN_TEMPLATE
             )
             time_data_path = DataLoader.resolve_data_path("Time.xlsx")
@@ -809,7 +842,10 @@ def main():
                 action_plan_msg = action_plan_msg.replace("{future_planned_rows}", future_planned_rows)
             else:
                 action_plan_msg = f"{action_plan_msg}\n\n{future_planned_rows}"
-            action_plan_msg = f"{action_plan_msg}{TODAY_PLAN_SCOPE}"
+            action_plan_msg = (
+                f"{action_plan_msg}{TODAY_PLAN_SCOPE}"
+                f"{_action_plan_output_contract(output_language, default_today_template=not has_private_template)}"
+            )
 
             # Round two must retain round one's complete answer. Reserve its
             # configured output allowance and all known round-two records now,
@@ -1056,6 +1092,7 @@ def main():
                         plan_body=second_round_content,
                         stats=stats_output,
                         metadata=metadata,
+                        output_language=output_language,
                         input_payload={
                             "system_prompt": sys_content,
                             "analysis_prompt": prompt_text,

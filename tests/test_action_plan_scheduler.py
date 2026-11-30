@@ -26,8 +26,11 @@ class ActionPlanSchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.revision = REVISION_1
         self.revision_calls = 0
         self.calls = []
+        self.captured_languages = []
         self.fail = False
         self.use_real_payload = False
+        self.output_language = "zh-CN"
+        self.simulate_language_publish_guard = False
         self.block = None
         self.schedulers = []
         self.jobs = ActionPlanJobService(self.generate, self.read_today, self.read_revision)
@@ -42,6 +45,7 @@ class ActionPlanSchedulerTests(unittest.IsolatedAsyncioTestCase):
     def make_scheduler(self):
         scheduler = ActionPlanScheduler(self.jobs, lambda: self.settings, self.read_today,
                                         self.read_revision, self.path, today=lambda: self.date,
+                                        read_output_language=lambda: self.output_language,
                                         monotonic=lambda: self.clock, poll_seconds=0.01)
         self.schedulers.append(scheduler)
         return scheduler
@@ -55,11 +59,13 @@ class ActionPlanSchedulerTests(unittest.IsolatedAsyncioTestCase):
             raise FileNotFoundError("private source")
         return self.revision
 
-    async def generate(self, request, *, source_revision=None):
+    async def generate(self, request, *, source_revision=None, output_language=None):
         self.calls.append(request)
+        self.captured_languages.append(output_language)
+        generation_language = output_language or self.output_language
         if self.block is not None:
             await self.block.wait()
-        if self.fail:
+        if self.fail or (self.simulate_language_publish_guard and generation_language != self.output_language):
             yield {"error": "failed"}
             return
         self.saved = {"exists": True, "id": str(len(self.calls)), "date": self.date,
@@ -67,6 +73,7 @@ class ActionPlanSchedulerTests(unittest.IsolatedAsyncioTestCase):
                       "meta": {"api_key": "do-not-persist", "source_revision": source_revision}}
         if self.use_real_payload:
             self.saved = self.real_saved_plan(sequence=len(self.calls), source_revision=source_revision)
+        self.saved["meta"]["output_language"] = generation_language
         yield {"done": True}
 
     def real_saved_plan(self, *, date=None, sequence=0, source_revision=None):
@@ -91,6 +98,167 @@ class ActionPlanSchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.saved = {"exists": True, "id": "old", "date": self.date,
                       "analysis": {"body": "old"}, "plan": {"body": "old"},
                       "meta": {"source_revision": self.revision}}
+
+    def switch_output_language(self, target):
+        previous, self.output_language = self.output_language, target
+        self.scheduler.notify_output_language_changed(previous)
+
+    def disable_workbook_scheduling(self):
+        self.settings.update(action_plan_auto_generate=False, action_plan_check_interval_minutes=0)
+
+    async def test_explicit_language_switch_refreshes_legacy_plan_even_when_auto_is_off(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertEqual(self.calls, [])
+        self.switch_output_language("en-US")
+
+        outcome = await self.run_tick()
+
+        self.assertEqual(outcome["trigger"], "language_refresh")
+        self.assertEqual(outcome["job"]["status"], "succeeded")
+        self.assertEqual(outcome["job"]["result"]["meta"]["output_language"], "en-US")
+        self.assertEqual(self.captured_languages, ["en-US"])
+        self.assertEqual(self.calls, [{"replace_today": False, "wait_for_provider_ready": False}])
+        self.assertIsNone(self.scheduler.status()["language_refresh"])
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+
+    async def test_language_switch_does_not_generate_missing_today_or_same_language_plan(self):
+        self.disable_workbook_scheduling()
+        self.switch_output_language("en-US")
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.existing_plan()
+        self.saved["meta"]["output_language"] = "zh-CN"
+        self.switch_output_language("zh-CN")
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertIsNone(self.scheduler.status()["language_refresh"])
+        self.assertEqual(self.calls, [])
+
+    async def test_rapid_change_back_before_tick_does_not_regenerate_legacy_plan(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.switch_output_language("en-US")
+        self.switch_output_language("zh-CN")
+
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertIsNone(self.scheduler.status()["language_refresh"])
+        self.assertEqual(self.calls, [])
+
+    async def test_language_refresh_waits_for_inflight_job_and_uses_final_preference(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.saved["meta"]["output_language"] = "en-US"
+        self.simulate_language_publish_guard = True
+        self.block = asyncio.Event()
+        running = await self.jobs.start()
+        while not self.calls:
+            await asyncio.sleep(0)
+        self.switch_output_language("en-US")
+        self.assertEqual((await self.run_tick())["job_id"], running["id"])
+        self.assertEqual(self.scheduler.status()["language_refresh"]["phase"], "pending")
+        self.switch_output_language("zh-CN")
+        self.assertEqual((await self.run_tick())["job_id"], running["id"])
+        self.switch_output_language("en-US")
+        self.assertEqual((await self.run_tick())["job_id"], running["id"])
+        self.block.set()
+        await self.jobs.wait(running["id"])
+
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertEqual(self.saved["meta"]["output_language"], "en-US")
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_obsolete_language_job_does_not_publish_or_fail_current_request(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.saved["meta"]["output_language"] = "zh-CN"
+        self.simulate_language_publish_guard = True
+        self.block = asyncio.Event()
+        self.switch_output_language("en-US")
+        started = await self.scheduler.tick()
+        self.assertEqual(self.scheduler.status()["language_refresh"]["phase"], "running")
+        while not self.calls:
+            await asyncio.sleep(0)
+        self.switch_output_language("zh-CN")
+        self.assertEqual((await self.scheduler.tick())["outcome"], "busy")
+        self.assertEqual(self.scheduler.status()["language_refresh"]["target"], "zh-CN")
+        self.block.set()
+
+        stale = await self.jobs.wait(started["job_id"])
+
+        self.assertEqual(stale["status"], "failed")
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertIsNone(self.scheduler.status()["language_refresh"])
+        self.assertEqual(self.saved["id"], "old")
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_preference_change_during_workbook_hash_keeps_job_language_snapshot(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.saved["meta"]["output_language"] = "zh-CN"
+        self.simulate_language_publish_guard = True
+        hash_started = asyncio.Event()
+        finish_hash = asyncio.Event()
+
+        async def hash_workbook():
+            hash_started.set()
+            await finish_hash.wait()
+            return REVISION_1
+
+        self.jobs._read_revision = hash_workbook
+        self.switch_output_language("en-US")
+        started = await self.scheduler.tick()
+        try:
+            await asyncio.wait_for(hash_started.wait(), timeout=2)
+            self.switch_output_language("zh-CN")
+        finally:
+            finish_hash.set()
+
+        self.assertEqual((await self.jobs.wait(started["job_id"]))["status"], "failed")
+        self.assertEqual(self.captured_languages, ["en-US"])
+        self.assertEqual((await self.run_tick())["outcome"], "idle")
+        self.assertEqual(self.saved["id"], "old")
+
+    async def test_failed_language_refresh_does_not_retry_and_manual_success_clears_status(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.fail = True
+        self.switch_output_language("en-US")
+        outcome = await self.run_tick()
+        self.assertEqual(outcome["job"]["status"], "failed")
+        self.assertEqual(self.scheduler.status()["language_refresh"]["phase"], "failed")
+        self.assertEqual(self.saved["id"], "old")
+        for _ in range(3):
+            self.assertEqual((await self.run_tick(force_check=True))["outcome"], "idle")
+        self.assertEqual(len(self.calls), 1)
+        self.fail = False
+        manual = await self.jobs.start()
+
+        self.assertEqual((await self.jobs.wait(manual["id"]))["status"], "succeeded")
+        self.assertIsNone(self.scheduler.status()["language_refresh"])
+        self.assertEqual(self.saved["meta"]["output_language"], "en-US")
+
+    async def test_worker_thread_notification_wakes_scheduler_with_long_poll(self):
+        self.disable_workbook_scheduling()
+        self.existing_plan()
+        self.scheduler._poll_seconds = 30.0
+        completion = asyncio.Event()
+
+        async def signal_completion(_):
+            completion.set()
+
+        async def wait_for_baseline_tick():
+            while self.scheduler.status()["check_interval_minutes"] is None:
+                await asyncio.sleep(0)
+
+        self.jobs.add_completion_listener(signal_completion)
+        self.scheduler.start()
+        await asyncio.wait_for(wait_for_baseline_tick(), timeout=2)
+
+        await asyncio.to_thread(self.switch_output_language, "en-US")
+        await asyncio.wait_for(completion.wait(), timeout=2)
+
+        self.assertEqual(self.saved["meta"]["output_language"], "en-US")
+        self.assertEqual(len(self.calls), 1)
 
     async def test_startup_is_independent_of_zero_revision_interval(self):
         self.settings["action_plan_check_interval_minutes"] = 0

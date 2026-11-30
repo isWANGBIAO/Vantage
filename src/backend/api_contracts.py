@@ -42,6 +42,7 @@ class ActionPlanMetadata(BaseModel):
     requested_provider_route: str | None = None
     fallback_used: bool = False
     reasoning_effort: str | None = None
+    output_language: Literal["zh-CN", "en-US"] | None = None
     input: dict[str, str] = Field(default_factory=dict)
     stats: dict[str, Any] = Field(default_factory=dict)
 
@@ -75,9 +76,16 @@ class ActionPlanJob(BaseModel):
     reused: bool = False
 
 
+class ActionPlanLanguageRefresh(BaseModel):
+    target: Literal["zh-CN", "en-US"]
+    phase: Literal["pending", "running", "failed"]
+    job_id: str | None = None
+
+
 class ActionPlanJobs(BaseModel):
     jobs: list[ActionPlanJob]
     active: ActionPlanJob | None
+    language_refresh: ActionPlanLanguageRefresh | None = None
 
 
 class BackendCapabilities(BaseModel):
@@ -273,6 +281,7 @@ class SchedulerState(BaseModel):
     date: str
     baseline_revision: str | None
     generated_revision: str | None
+    language_refresh: ActionPlanLanguageRefresh | None = None
 
 
 class StreamLogEvent(ExtensibleModel):

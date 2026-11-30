@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from src.services.action_plan_language import ActionPlanOutputLanguageChanged, OUTPUT_LANGUAGES
+
 LOGGER = logging.getLogger(__name__)
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 REQUEST_FIELDS = frozenset({
@@ -100,6 +102,7 @@ class _Job:
     result: dict | None = None
     error: dict | None = None
     source_revision: str | None = None
+    output_language: str | None = None
     result_identity: str | None = None
     events: deque = field(default_factory=deque)
     event_bytes: int = 0
@@ -136,12 +139,14 @@ class ActionPlanJobService:
         self._generate = generate
         try:
             parameters = inspect.signature(generate).parameters
+            accepts_keywords = any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values())
             self._generate_accepts_revision = (
-                "source_revision" in parameters
-                or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values())
+                "source_revision" in parameters or accepts_keywords
             )
+            self._generate_accepts_output_language = "output_language" in parameters or accepts_keywords
         except (TypeError, ValueError):
             self._generate_accepts_revision = False
+            self._generate_accepts_output_language = False
         self._read_today = read_today
         self._read_revision = read_revision
         self._event_limit = event_limit
@@ -187,7 +192,12 @@ class ActionPlanJobService:
     def list_jobs(self) -> list[dict]:
         return [self._snapshot(job) for job in reversed(list(self._jobs.values()))]
 
-    async def start(self, request: Mapping | None = None, *, trigger: str = "manual") -> dict:
+    async def start(
+        self, request: Mapping | None = None, *, trigger: str = "manual",
+        output_language: str | None = None,
+    ) -> dict:
+        if output_language is not None and output_language not in OUTPUT_LANGUAGES:
+            raise ValueError("Unsupported action-plan output language")
         async with self._lock:
             if self._closed:
                 raise RuntimeError("Action plan job service is closed")
@@ -197,7 +207,8 @@ class ActionPlanJobService:
             parameters = {key: copy.deepcopy(value) for key, value in (request or {}).items()
                           if key in REQUEST_FIELDS}
             timestamp = self._timestamp()
-            job = _Job(uuid.uuid4().hex, parameters, str(trigger), timestamp, timestamp)
+            job = _Job(uuid.uuid4().hex, parameters, str(trigger), timestamp, timestamp,
+                       output_language=output_language)
             self._jobs[job.id] = job
             self._active_id = job.id
             self._append(job, {"job_status": "queued"})
@@ -380,6 +391,8 @@ class ActionPlanJobService:
                 except Exception as exc:
                     raise _JobFailure("source_unavailable", "行动计划数据源暂不可用。") from exc
             generation_kwargs = {"source_revision": job.source_revision} if self._generate_accepts_revision else {}
+            if job.output_language is not None and self._generate_accepts_output_language:
+                generation_kwargs["output_language"] = job.output_language
             iterator = await call_callback(self._generate, copy.deepcopy(job.request), **generation_kwargs)
             saw_done = False
             saw_error = False
@@ -416,7 +429,7 @@ class ActionPlanJobService:
             job.status = "succeeded"
             job.progress["phase"] = "complete"
             self._append(job, {"done": True, "job_status": "succeeded"})
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, ActionPlanOutputLanguageChanged):
             self._mark_cancelled(job)
         except Exception as exc:
             job.status = "failed"

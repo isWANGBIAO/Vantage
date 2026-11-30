@@ -4,6 +4,7 @@ import {
   ACTION_PLAN_JOBS_PATH,
   createActionPlanJobMonitor,
   getActionPlanJobError,
+  getActionPlanLanguageRefreshPhase,
   getCompletedActionPlanJobResult,
   isActiveActionPlanJob,
   isBackgroundActionPlanJob,
@@ -60,11 +61,22 @@ test('active and background jobs follow the server status and trigger contracts'
   for (const status of ['queued', 'running', 'cancelling']) assert.equal(isActiveActionPlanJob({ status }), true);
   for (const status of ['succeeded', 'failed', 'cancelled']) assert.equal(isActiveActionPlanJob({ status }), false);
   assert.equal(isBackgroundActionPlanJob({ trigger: 'manual' }), false);
-  for (const trigger of ['startup', 'source_changed', 'future_backend_trigger']) {
+  for (const trigger of ['startup', 'source_changed', 'language_refresh', 'future_backend_trigger']) {
     assert.equal(isBackgroundActionPlanJob({ trigger }), true);
   }
   assert.equal(getActionPlanJobError({ code: 'generation_failed', message: 'Provider failed' }), 'Provider failed');
   assert.equal(getActionPlanJobError('Stream failed'), 'Stream failed');
+});
+
+test('language refresh indicators only describe the currently selected language', () => {
+  for (const language of ['en-US', 'zh-CN']) {
+    for (const phase of ['pending', 'running', 'failed']) {
+      assert.equal(getActionPlanLanguageRefreshPhase({ target: language, phase }, language), phase);
+    }
+  }
+  assert.equal(getActionPlanLanguageRefreshPhase({ target: 'en-US', phase: 'running' }, 'zh-CN'), null);
+  assert.equal(getActionPlanLanguageRefreshPhase({ target: 'en-US', phase: 'unknown' }, 'en-US'), null);
+  assert.equal(getActionPlanLanguageRefreshPhase(null, 'en-US'), null);
 });
 
 test('event reader accepts split NDJSON, resumes by sequence and suppresses duplicates', async () => {
@@ -174,6 +186,38 @@ test('background jobs do not stream over the displayed plan and only expose succ
   await f.timers.shift().callback();
   assert.equal(getCompletedActionPlanJobResult(f.snapshots.at(-1)), completeResult);
   assert.equal(streamCalls, 0);
+  f.monitor.stop();
+});
+
+test('a language update only replaces both displayed results after the scheduled job has completed', async () => {
+  const previous = { ...completeResult, meta: { output_language: 'zh-CN' } };
+  const updated = { ...completeResult, meta: { output_language: 'en-US' } };
+  const refresh = (phase) => ({ target: 'en-US', phase });
+  const job = { ...runningJob, trigger: 'language_refresh' };
+  const states = [];
+  let displayed = previous;
+  let listed = { active: null, jobs: [], language_refresh: refresh('pending') };
+  const f = fixture({
+    fetchJson: async (path, options) => {
+      assert.equal(path, ACTION_PLAN_JOBS_PATH);
+      assert.equal(options.method, undefined);
+      return listed;
+    },
+    fetchStream: () => assert.fail('A language refresh must not stream into displayed panels'),
+    onLanguageRefresh: (state) => states.push(state),
+    onSnapshot: (snapshot) => { displayed = getCompletedActionPlanJobResult(snapshot) || displayed; },
+  });
+  await f.monitor.start();
+  listed = { active: job, jobs: [job], language_refresh: refresh('running') };
+  await f.timers.shift().callback();
+  assert.equal(displayed, previous);
+  listed = { active: null, jobs: [{ ...job, status: 'failed' }], language_refresh: refresh('failed') };
+  await f.timers.shift().callback();
+  assert.equal(displayed, previous);
+  listed = { active: null, jobs: [{ ...job, id: 'retry', status: 'succeeded', result: updated }], language_refresh: null };
+  await f.timers.shift().callback();
+  assert.equal(displayed, updated);
+  assert.deepEqual(states, [refresh('pending'), refresh('running'), refresh('failed'), null]);
   f.monitor.stop();
 });
 

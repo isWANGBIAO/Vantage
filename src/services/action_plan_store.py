@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from src.services.action_plan_jobs import complete_plan, normalize_plan_date
+from src.services.action_plan_language import OUTPUT_LANGUAGES
 from src.core.context import context_transaction, replace_context_file
 
 LOGGER = logging.getLogger(__name__)
@@ -89,6 +90,7 @@ class ActionPlanStore:
     def publish(
         self, pending: PendingActionPlan, *, replace_today: bool = False,
         expected_source_revision: str | None = None,
+        expected_output_language: str | None = None,
     ) -> PublishedActionPlan:
         """Commit once after the raw stream exits successfully with done=true.
 
@@ -103,10 +105,16 @@ class ActionPlanStore:
             raise RuntimeError("Generation did not save a new complete plan") from exc
         if not complete_plan(payload):
             raise RuntimeError("Generation did not save a new complete plan")
+        metadata = payload.get("meta")
+        if expected_output_language is not None:
+            if expected_output_language not in OUTPUT_LANGUAGES:
+                raise ValueError("Invalid expected action-plan language")
+            saved_language = metadata.get("output_language") if isinstance(metadata, dict) else None
+            if saved_language != expected_output_language:
+                raise RuntimeError("Generated action-plan language does not match the requested language")
         if expected_source_revision is not None:
             if not isinstance(expected_source_revision, str) or re.fullmatch(r"[0-9a-f]{64}", expected_source_revision) is None:
                 raise ValueError("Invalid expected action-plan source revision")
-            metadata = payload.get("meta")
             saved_revision = metadata.get("source_revision") if isinstance(metadata, dict) else None
             if saved_revision != expected_source_revision:
                 raise RuntimeError("Generated action-plan source revision does not match the captured revision")

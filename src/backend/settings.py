@@ -37,6 +37,7 @@ from src.core.user_config import (
 from .api_contracts import (
     SettingsState, DisplayLanguageState, OnboardingState, OnboardingCompletion, ConfigurationErrorResponse,
 )
+from src.services.action_plan_language import resolve_action_plan_output_language
 from src.services.automation_catalog import get_operation
 from src.services.vantage_client import ArgumentValidationError, _validate_schema
 
@@ -50,6 +51,13 @@ def _request_contract(name):
 router = APIRouter(responses={503: {"model": ConfigurationErrorResponse}})
 
 _automation_config_lock = USER_CONFIG_LOCK
+
+
+def _notify_if_action_plan_language_changed(before, after):
+    previous = resolve_action_plan_output_language(before)
+    if previous != resolve_action_plan_output_language(after):
+        from . import application
+        application.notify_action_plan_language_change(previous)
 
 _AUTOMATION_SETTINGS_FIELDS = frozenset({
     "display_language",
@@ -328,6 +336,8 @@ def update_automation_settings(payload: dict):
 
             _persist_automation_settings_update(settings_to_save, provider_to_save)
             response = _masked_settings_payload()
+            if "display_language" in settings_updates:
+                _notify_if_action_plan_language_changed(current_settings, settings_to_save)
             if settings_updates.keys() & ({"body_analysis_enabled"} | set(BODY_ANALYSIS_DIRECTORY_FIELDS)):
                 # The UI, CLI and MCP share this settings route. Notify only
                 # after the JSON transaction succeeds; the service schedules
@@ -354,6 +364,7 @@ def update_automation_display_language(payload: dict):
     with _automation_config_lock:
         settings = load_settings()
         saved = save_settings({**settings, "display_language": payload["display_language"]})
+        _notify_if_action_plan_language_changed(settings, saved)
         return {"display_language": saved["display_language"]}
 
 def _detect_automation_legacy_root():
@@ -680,6 +691,8 @@ def _complete_onboarding(payload: dict, history_changes):
                 "completed": saved_migration["completed"],
                 "sourcePath": saved_migration["source_path"],
             }
+        if "display_language" in payload:
+            _notify_if_action_plan_language_changed(current_settings, saved_settings)
         return {
             "completed": True,
             "launchAtLogin": saved_settings["launch_at_login"],

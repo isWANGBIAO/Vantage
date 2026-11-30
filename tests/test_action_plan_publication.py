@@ -13,6 +13,8 @@ import pytest
 
 from src.backend import action_plans, application
 from src.core.config import Config
+from src.core.user_config import save_settings
+from src.services.action_plan_language import OUTPUT_LANGUAGE_ENV, ActionPlanOutputLanguageChanged
 from src.services.action_plan_store import (
     CONTEXT_FILENAMES,
     STAGING_DIRECTORY,
@@ -21,10 +23,11 @@ from src.services.action_plan_store import (
 )
 
 
-def _payload(identity="new", day=None):
+def _payload(identity="new", day=None, *, output_language=None):
     return {"id": identity, "date": day or date.today().isoformat(),
             "analysis": {"body": f"analysis-{identity}"}, "plan": {"body": f"plan-{identity}"},
-            "meta": {"input": {"system_prompt": "private synthetic prompt"}}}
+            "meta": {"input": {"system_prompt": "private synthetic prompt"},
+                     **({"output_language": output_language} if output_language is not None else {})}}
 
 
 def _save(history, payload, suffix="old"):
@@ -60,9 +63,9 @@ def test_unconfirmed_files_never_reach_saved_plan_reader(monkeypatch, tmp_path, 
     (tmp_path / "state.db").write_bytes(b"usage remains outside staging")
     observed = []
 
-    async def raw(_request, *, staging_directory):
+    async def raw(_request, *, staging_directory, output_language):
         async def stream():
-            output = _payload()
+            output = _payload(output_language=output_language)
             if failure == "incomplete":
                 output["plan"]["body"] = ""
             (staging_directory / "action_plan.json").write_text(json.dumps(output))
@@ -134,10 +137,10 @@ def test_only_confirmed_success_atomically_publishes_new_file(monkeypatch, tmp_p
     usage.write_bytes(b"usage-is-preserved")
     checkpoints = []
 
-    async def raw(request, *, staging_directory):
+    async def raw(request, *, staging_directory, output_language):
         assert request.replace_today is False
         async def stream():
-            (staging_directory / "action_plan.json").write_text(json.dumps(_payload()))
+            (staging_directory / "action_plan.json").write_text(json.dumps(_payload(output_language=output_language)))
             for filename in CONTEXT_FILENAMES:
                 value = {"session_id": "new-session"} if filename.endswith("_session.json") else [
                     {"role": "assistant", "content": "confirmed context"}]
@@ -214,6 +217,7 @@ def test_raw_factory_passes_internal_staging_without_changing_history(monkeypatc
         wait = AsyncMock(return_value=0)
 
     captured = {}
+    monkeypatch.setenv(OUTPUT_LANGUAGE_ENV, "zh-CN")
     async def spawn(*args, **kwargs):
         captured.update(kwargs)
         return Process()
@@ -223,12 +227,13 @@ def test_raw_factory_passes_internal_staging_without_changing_history(monkeypatc
     monkeypatch.setenv("VANTAGE_ACTION_PLAN_SOURCE_REVISION", "stale-private-value")
     async def exercise():
         response = await action_plans.create_action_plan_stream(
-            staging_directory=tmp_path / "stage", source_revision="a" * 64,
+            staging_directory=tmp_path / "stage", source_revision="a" * 64, output_language="en-US",
         )
         return [event async for event in response.body_iterator]
     asyncio.run(exercise())
     assert captured["env"][STAGING_ENV] == str(tmp_path / "stage")
     assert captured["env"]["VANTAGE_ACTION_PLAN_SOURCE_REVISION"] == "a" * 64
+    assert captured["env"][OUTPUT_LANGUAGE_ENV] == "en-US"
     assert captured["env"]["VANTAGE_HISTORY_DIR"] == str(tmp_path / "history")
 
 
@@ -236,11 +241,13 @@ def test_generation_adapter_passes_captured_revision_to_raw_stream(monkeypatch, 
     monkeypatch.setattr(Config, "get_history_dir", staticmethod(lambda: tmp_path))
     observed = []
 
-    async def raw(_request, *, staging_directory, source_revision):
-        observed.append(source_revision)
+    monkeypatch.setattr(application, "resolve_action_plan_output_language", lambda: "en-US")
+
+    async def raw(_request, *, staging_directory, source_revision, output_language):
+        observed.append((source_revision, output_language))
 
         async def stream():
-            output = _payload()
+            output = _payload(output_language=output_language)
             output["meta"]["source_revision"] = source_revision
             (staging_directory / "action_plan.json").write_text(json.dumps(output))
             yield '{"done":true}\n'
@@ -253,7 +260,7 @@ def test_generation_adapter_passes_captured_revision_to_raw_stream(monkeypatch, 
         return [event async for event in application._generate({}, source_revision="a" * 64)]
 
     assert asyncio.run(exercise())[-1] == {"done": True}
-    assert observed == ["a" * 64]
+    assert observed == [("a" * 64, "en-US")]
 
 
 @pytest.mark.parametrize("staged_revision", [None, "b" * 64])
@@ -263,11 +270,11 @@ def test_generation_does_not_publish_complete_plan_with_wrong_source_revision(
     monkeypatch.setattr(Config, "get_history_dir", staticmethod(lambda: tmp_path))
     previous = _save(tmp_path, _payload("old"))
 
-    async def raw(_request, *, staging_directory, source_revision):
+    async def raw(_request, *, staging_directory, source_revision, output_language):
         assert source_revision == "a" * 64
 
         async def stream():
-            output = _payload("new")
+            output = _payload("new", output_language=output_language)
             if staged_revision is not None:
                 output["meta"]["source_revision"] = staged_revision
             (staging_directory / "action_plan.json").write_text(json.dumps(output))
@@ -287,6 +294,63 @@ def test_generation_does_not_publish_complete_plan_with_wrong_source_revision(
     assert previous.exists()
     assert (asyncio.run(action_plans.get_today_action_plan()))["id"] == "old"
     assert not list((tmp_path / STAGING_DIRECTORY).iterdir())
+
+
+def test_language_changed_before_commit_keeps_plan_and_context(monkeypatch, tmp_path):
+    monkeypatch.setattr(Config, "get_history_dir", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("VANTAGE_CONFIG_DIR", str(tmp_path / "config"))
+    save_settings({"display_language": "zh-CN"})
+    previous = _save(tmp_path, _payload("old", output_language="zh-CN"))
+    previous_bytes = previous.read_bytes()
+    old_contexts = {}
+    for filename in CONTEXT_FILENAMES:
+        value = (
+            {"session_id": "old-session"}
+            if filename.endswith("_session.json")
+            else [{"role": "assistant", "content": "previous context"}]
+        )
+        old_contexts[filename] = json.dumps(value)
+        (tmp_path / filename).write_text(old_contexts[filename], encoding="utf-8")
+
+    async def raw(_request, *, staging_directory, output_language):
+        assert output_language == "zh-CN"
+
+        async def stream():
+            output = _payload("staged", output_language=output_language)
+            (staging_directory / "action_plan.json").write_text(json.dumps(output), encoding="utf-8")
+            for filename in CONTEXT_FILENAMES:
+                (staging_directory / filename).write_text("unpublished", encoding="utf-8")
+            yield '{"done":true}\n'
+            # A raw done is not yet a publication; let settings change while
+            # the adapter still awaits stream exhaustion.
+            save_settings({"display_language": "en-US"})
+
+        return SimpleNamespace(body_iterator=stream())
+
+    monkeypatch.setattr(action_plans, "create_action_plan_stream", raw)
+
+    async def exercise():
+        return [event async for event in application._generate({"replace_today": True})]
+
+    with pytest.raises(ActionPlanOutputLanguageChanged):
+        asyncio.run(exercise())
+    assert list(tmp_path.glob("action_plan_*.json")) == [previous]
+    assert previous.read_bytes() == previous_bytes
+    for filename, content in old_contexts.items():
+        assert (tmp_path / filename).read_text(encoding="utf-8") == content
+    assert not list((tmp_path / STAGING_DIRECTORY).iterdir())
+
+
+@pytest.mark.parametrize("output_language", [None, "zh-CN"])
+def test_store_rejects_missing_or_mismatched_language_before_publication(tmp_path, output_language):
+    old = _save(tmp_path, _payload("old"))
+    store = ActionPlanStore(tmp_path)
+    pending = store.begin()
+    pending.output_file.write_text(json.dumps(_payload(output_language=output_language)), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="language does not match"):
+        store.publish(pending, replace_today=True, expected_output_language="en-US")
+    assert list(tmp_path.glob("action_plan_*.json")) == [old]
+    store.discard(pending)
 
 
 def test_store_rejects_invalid_expected_source_revision_before_publication(tmp_path):
@@ -325,6 +389,7 @@ def test_real_prompt_entrypoint_stages_plan_and_all_context_but_preserves_usage(
         monkeypatch.setattr(run_prompt.DataLoader, method, lambda *args, **kwargs: "synthetic rows")
     monkeypatch.setattr(run_prompt, "_load_session_usage_summary", lambda root, session: usage_roots.append(root))
     monkeypatch.setenv(STAGING_ENV, str(pending.directory))
+    monkeypatch.setenv(OUTPUT_LANGUAGE_ENV, "en-US")
     monkeypatch.setenv("VANTAGE_ACTION_PLAN_SOURCE_REVISION", "b" * 64)
     monkeypatch.setattr(sys, "argv", ["run_prompt.py"])
     run_prompt.main()
@@ -341,6 +406,7 @@ def test_real_prompt_entrypoint_stages_plan_and_all_context_but_preserves_usage(
     saved_payload = json.loads(saved.path.read_text(encoding="utf-8"))
     assert saved_payload["plan"]["body"] == "plan reply"
     assert saved_payload["meta"]["source_revision"] == "b" * 64
+    assert saved_payload["meta"]["output_language"] == "en-US"
     assert "plan reply" in (history / "latest_action_plan_context.json").read_text(encoding="utf-8")
     store.discard(pending)
 
@@ -356,7 +422,9 @@ def test_real_child_cannot_publish_before_verified_exit(monkeypatch, tmp_path, o
     child_code = (
         "import os,json,sys; from pathlib import Path; "
         f"stage=Path(os.environ[{STAGING_ENV!r}]); "
-        f"(stage/'action_plan.json').write_text({json.dumps(_payload())!r}); "
+        f"payload=json.loads({json.dumps(_payload())!r}); "
+        f"payload['meta']['output_language']=os.environ[{OUTPUT_LANGUAGE_ENV!r}]; "
+        "(stage/'action_plan.json').write_text(json.dumps(payload)); "
         "print('STREAM_ANALYSIS_CONTENT:\"synthetic progress\"',flush=True); "
     )
     if outcome == "nonzero":

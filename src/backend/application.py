@@ -24,8 +24,9 @@ from src.backend.api_contracts import (
 )
 from src.backend.responses import NDJSONResponse, ndjson_openapi
 from src.core.config import Config
-from src.core.user_config import load_settings
+from src.core.user_config import USER_CONFIG_LOCK, load_settings
 from src.services.action_plan_jobs import ActionPlanJobService
+from src.services.action_plan_language import ActionPlanOutputLanguageChanged, resolve_action_plan_output_language
 from src.services.action_plan_scheduler import ActionPlanScheduler
 from src.services.action_plan_store import ActionPlanStore
 from src.services.automation_catalog import OPERATIONS
@@ -42,9 +43,13 @@ async def _read_revision():
     return await asyncio.to_thread(action_plans._compute_action_plan_source_revision)
 
 
-async def _generate(request, *, source_revision=None):
+async def _generate(request, *, source_revision=None, output_language=None):
     from src.backend import action_plans
 
+    current_language = resolve_action_plan_output_language()
+    if output_language is not None and output_language != current_language:
+        raise ActionPlanOutputLanguageChanged()
+    output_language = current_language
     store = ActionPlanStore(Config.get_history_dir())
     pending = await asyncio.to_thread(store.begin)
     iterator = None
@@ -57,7 +62,7 @@ async def _generate(request, *, source_revision=None):
         )
         response = await action_plans.create_action_plan_stream(
             action_plans.ActionPlanRequest(**parameters), staging_directory=pending.directory,
-            **private_kwargs,
+            output_language=output_language, **private_kwargs,
         )
         iterator = response.body_iterator
         completed = False
@@ -76,10 +81,16 @@ async def _generate(request, *, source_revision=None):
             # Cancellation is checked before publication. There is deliberately
             # no await inside this small local-file commit, so cancellation can
             # never abandon a worker that later publishes a cancelled job.
-            published = store.publish(
-                pending, replace_today=bool(request.get("replace_today")),
-                expected_source_revision=private_kwargs.get("source_revision"),
-            )
+            # Serialize the preference check with settings writes. A result in
+            # the old language cannot slide through between check and commit.
+            with USER_CONFIG_LOCK:
+                if resolve_action_plan_output_language() != output_language:
+                    raise ActionPlanOutputLanguageChanged()
+                published = store.publish(
+                    pending, replace_today=bool(request.get("replace_today")),
+                    expected_source_revision=private_kwargs.get("source_revision"),
+                    expected_output_language=output_language,
+                )
             if not published.context_updated:
                 yield {"log": "Plan saved; chat context could not be fully refreshed."}
             yield {"done": True}
@@ -108,6 +119,7 @@ def get_services() -> ApplicationServices:
         scheduler = ActionPlanScheduler(
             jobs, load_settings, _read_today, _read_revision,
             Path(Config.get_runtime_dir()) / "action-plan-scheduler.json",
+            read_output_language=resolve_action_plan_output_language,
         )
         _services = ApplicationServices(jobs, scheduler, BodyAnalysisJobService())
     return _services
@@ -120,6 +132,13 @@ def notify_body_analysis_settings_change() -> None:
         notify = getattr(services.body_analysis, "notify_settings_changed", None)
         if callable(notify):
             notify()
+
+
+def notify_action_plan_language_change(previous: str) -> None:
+    """Signal the existing lifecycle scheduler; never generate in the request thread."""
+    services = _services
+    if services is not None:
+        services.scheduler.notify_output_language_changed(previous)
 
 
 async def start():
@@ -179,8 +198,10 @@ def build_router():
 
     @router.get("/api/v1/action-plan/jobs", response_model=ActionPlanJobs)
     async def list_jobs():
-        jobs = get_services().jobs
-        return {"jobs": jobs.list_jobs(), "active": jobs.active()}
+        services = get_services()
+        jobs = services.jobs
+        return {"jobs": jobs.list_jobs(), "active": jobs.active(),
+                "language_refresh": services.scheduler.status().get("language_refresh")}
 
     @router.get("/api/v1/action-plan/jobs/{job_id}", response_model=ActionPlanJob)
     async def read_job(job_id: str):
