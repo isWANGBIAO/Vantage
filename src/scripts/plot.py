@@ -45,6 +45,7 @@ def _ensure_project_root_on_sys_path(
 _ensure_project_root_on_sys_path()
 
 from src.core.config import Config
+from src.services.breaststroke import strip_breaststroke_records
 from src.utils.data_loader import DataLoader
 
 COLORS = {
@@ -442,7 +443,13 @@ def time_to_hour(time_value, row_index=None, column_name=None):
 def load_time_data(path=None):
     if path is None:
         path = resolve_data_path("Time.xlsx")
-    return load_excel_safely(path)
+    snapshot = DataLoader._safe_copy_excel(path)
+    try:
+        with pd.ExcelFile(snapshot, engine="openpyxl") as workbook:
+            sheet = "记录" if "记录" in workbook.sheet_names else 0
+            return workbook.parse(sheet_name=sheet)
+    finally:
+        snapshot.unlink(missing_ok=True)
 
 
 def plot_weight_and_body_fat_rate(data_frame, recent_days=30, output_dir=None):
@@ -1447,7 +1454,10 @@ def _parse_running_text(text):
 
 def _parse_running_sessions(text):
     """Read separate runs and their numbered addenda from one daily Time cell."""
-    if not isinstance(text, str) or not _looks_like_running_text(text):
+    if not isinstance(text, str):
+        return []
+    text = strip_breaststroke_records(text)
+    if not _looks_like_running_text(text):
         return []
     addendum_pattern = re.compile(
         r"(?:^|(?<=[；;]))(?P<label>该次|第(?P<number>\d+)次)(?:指标|步幅)?(?:补录|补充)"

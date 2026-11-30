@@ -126,7 +126,42 @@ const readFixtures = {
     '/api/v1/finance/balance-sheet': { sheets: [], summary: {}, source: {} },
     '/api/v1/finance/purchase-recommendations': { recommendation_groups: [], dismissed_count: 0 },
     '/api/v1/finance/purchase-recommendations/dismissed': { items: [], count: 0 },
-    '/api/v1/plots/data': { charts: [syntheticSleepChart(), chart('balance', 'Synthetic balance chart')], warnings: [] },
+    '/api/v1/plots/data': { charts: [
+        syntheticSleepChart(),
+        chart('balance', 'Synthetic balance chart'),
+        {
+            id: 'breaststroke', title: '蛙泳趋势', summary: [
+                { label: '最近蛙泳距离', value: '500 m' }, { label: '最近蛙泳配速', value: '2:30 /100 m' },
+                { label: '最近蛙泳心率', value: '143 bpm' },
+                { label: '最新 HRC', value: '0.274 m/beat' },
+            ],
+            option: {
+                xAxis: { type: 'category', boundaryGap: true, data: ['2026-01-08', '2026-01-14', '2026-01-18 #1', '2026-01-18 #2'] },
+                yAxis: [
+                    { type: 'value', name: '距离 (m)', min: 450, max: 850 },
+                    { type: 'value', name: '配速 (min/100 m)', min: 2, max: 4, inverse: true },
+                    { type: 'value', name: '心率 (bpm)', min: 130, max: 160, offset: 62 },
+                    { type: 'value', name: 'HRC (m/beat)', min: 0.18, max: 0.34, position: 'left', offset: 74 },
+                ],
+                tooltip: { trigger: 'axis' },
+                dataZoom: [
+                    { type: 'inside', xAxisIndex: 0, start: 0, end: 100 },
+                    { type: 'slider', xAxisIndex: 0, start: 0, end: 100, bottom: 8 },
+                ],
+                series: [
+                    ['距离 (m)', '#2F6FED', [['2026-01-08', 700], ['2026-01-14', 600], ['2026-01-18 #1', 800], ['2026-01-18 #2', 500]]],
+                    ['配速 (min/100 m)', '#F28E2B', [['2026-01-08', 2.4], ['2026-01-14', 2.8], ['2026-01-18 #1', 3.5], ['2026-01-18 #2', 2.5]]],
+                    ['心率 (bpm)', '#E15759', [['2026-01-08', 138], ['2026-01-14', 148], ['2026-01-18 #1', 143], ['2026-01-18 #2', 146]]],
+                    ['HRC (m/beat)', '#B07AA1', [['2026-01-08', 0.302], ['2026-01-14', 0.2413], ['2026-01-18 #1', 0.1998], ['2026-01-18 #2', 0.274]]],
+                ]
+                    .map(([name, color, data], yAxisIndex) => ({
+                        name, type: 'line', showSymbol: true, smooth: false, connectNulls: false, yAxisIndex, data,
+                        lineStyle: { color, width: 2.5 },
+                        itemStyle: { color, opacity: 1 },
+                    })),
+            },
+        },
+    ], warnings: [] },
     '/api/v1/system/logs': { logs: ['INFO Synthetic unified UI smoke is ready'] },
     '/api/v1/system/status': { camera_online: false, show_person_box: false, camera_frame_dark: false },
     '/api/v1/system/statistics': { cpu_usage: 12, memory_used_gb: 1, memory_percent: 25, disk_free_gb: 100 },
@@ -801,6 +836,36 @@ async function exerciseUi() {
     }
     await navigate('plots', '.app-main', 'Synthetic sleep chart');
     await waitFor('production chart rendering', () => [...document.querySelectorAll('.app-main canvas')].some(canvas => canvas.getClientRects().length && canvas.width > 0));
+    await waitFor('breaststroke chart and units in Training and Behavior', () => {
+        const chart = document.getElementById('plot-breaststroke');
+        const canvas = chart?.querySelector('canvas');
+        return chart?.closest('section')?.textContent.includes('Training and Behavior')
+            && chart.textContent.includes('Breaststroke Trend')
+            && chart.textContent.includes('2:30 /100 m')
+            && chart.textContent.includes('500 m')
+            && chart.textContent.includes('143 bpm')
+            && chart.textContent.includes('0.274 m/beat')
+            && canvas?.width > 0;
+    });
+    await waitFor('distance, pace, heart rate and HRC lines on the plot canvas', () => {
+        const canvas = document.querySelector('#plot-breaststroke canvas');
+        if (!canvas) return false;
+        // Exclude the legend and zoom bar: only count actual marks in the plot.
+        const top = Math.round(canvas.height * 0.23);
+        const height = Math.round(canvas.height * 0.54);
+        const pixels = canvas.getContext('2d').getImageData(0, top, canvas.width, height).data;
+        const lineColors = [[47, 111, 237], [242, 142, 43], [225, 87, 89], [176, 122, 161]];
+        const counts = lineColors.map(() => 0);
+        for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i + 3] < 220) continue;
+            lineColors.forEach(([r, g, b], at) => {
+                if (Math.abs(pixels[i] - r) < 3 && Math.abs(pixels[i + 1] - g) < 3
+                    && Math.abs(pixels[i + 2] - b) < 3) counts[at] += 1;
+            });
+        }
+        return counts.every(count => count >= 80);
+    });
+    console.log('PASS all four breaststroke metrics are painted on the chart');
     await navigate('system-logs', '.app-main', 'Synthetic unified UI smoke is ready');
     await navigate('body-analysis', '.app-main', 'Body Analysis');
     await waitFor('active dark-circles subpage', () => {

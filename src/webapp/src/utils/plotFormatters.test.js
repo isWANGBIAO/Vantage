@@ -61,3 +61,51 @@ test('balance tooltip shows monthly income for forecast points', () => {
   assert.match(html, /当月收入/);
   assert.match(html, /¥30834/);
 });
+
+test('breaststroke tooltip formats each session with swimming units in both languages', () => {
+  for (const [language, names] of [
+    ['zh-CN', ['距离 (m)', '配速 (min/100 m)', '心率 (bpm)']],
+    ['en-US', ['Distance (m)', 'Pace (min/100 m)', 'Heart Rate (bpm)']],
+  ]) {
+    const option = buildChartOption({
+      id: 'breaststroke',
+      option: {
+        xAxis: { type: 'category', data: ['2026-06-01 #1', '2026-06-01 #2'] },
+        tooltip: { trigger: 'item' },
+        series: ['距离 (m)', '配速 (min/100 m)', '心率 (bpm)'].map((name) => ({ name })),
+      },
+    }, 'light', language);
+    const values = [500, 2.55, 143];
+    const formatted = ['500 m', '2:33 /100 m', '143 bpm'];
+
+    assert.equal(option.tooltip.trigger, 'item');
+    const secondSession = language === 'en-US' ? 'Session 2' : '第 2 场';
+    assert.equal(option.xAxis.axisLabel.formatter('2026-06-01 #2'), '2026-06-01\n' + secondSession);
+    assert.ok(option.tooltip.formatter([{
+      axisValueLabel: '2026-06-01 #2', seriesName: names[0], value: ['2026-06-01 #2', 500],
+    }]).includes('2026-06-01 · ' + secondSession));
+    assert.deepEqual(option.series.map(({ name }) => name), names);
+    values.forEach((value, position) => {
+      const html = option.tooltip.formatter({
+        seriesName: option.series[position].name,
+        value: ['2026-06-01', value],
+      });
+      assert.ok(html.includes('2026-06-01'));
+      assert.ok(html.includes(`${names[position]}: ${formatted[position]}`));
+      assert.ok(!html.includes('/km'));
+    });
+    const missingHeartRate = option.tooltip.formatter({
+      seriesName: option.series[2].name,
+      value: ['2026-06-02', null],
+    });
+    assert.ok(missingHeartRate.includes(`${names[2]}: --`));
+    assert.ok(!missingHeartRate.includes('0 bpm'));
+    const hrc = option.tooltip.formatter([
+      { axisValueLabel: '2026-06-01', seriesName: 'HRC (m/beat)', value: ['2026-06-01', 0.25] },
+    ]);
+    assert.match(hrc, /0\.25 m\/beat/);
+    assert.ok(option.tooltip.formatter({
+      seriesName: 'HRC (m/beat)', value: ['2026-06-01', null],
+    }).includes('HRC (m/beat): --'));
+  }
+});

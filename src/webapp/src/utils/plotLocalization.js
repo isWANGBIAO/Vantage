@@ -46,6 +46,10 @@ const ENGLISH_TEXT = {
     'HRC is calculated as speed divided by heart rate, in m/beat. Higher values mean each heartbeat supports more forward movement.',
   '暂无心率数据，HRC 暂不计算。其他跑步指标照常显示。':
     'No heart rate data is recorded, so HRC is unavailable. Other running metrics remain visible.',
+  '蛙泳趋势': 'Breaststroke Trend',
+  '按场次查看蛙泳距离、每 100 米配速、心率与 HRC（游速 ÷ 心率）。缺失指标留空。':
+    'View distance, pace per 100 m, heart rate, and HRC (swim speed ÷ heart rate) by session. Missing metrics are left blank.',
+  '暂无可绘制的蛙泳记录': 'No breaststroke records to plot.',
 
   '体重 (kg)': 'Weight (kg)',
   '体脂率 (%)': 'Body Fat (%)',
@@ -105,6 +109,8 @@ const ENGLISH_TEXT = {
   '配速 (min/km)': 'Pace (min/km)',
   '心率 (bpm)': 'Heart Rate (bpm)',
   '距离 (km)': 'Distance (km)',
+  '距离 (m)': 'Distance (m)',
+  '配速 (min/100 m)': 'Pace (min/100 m)',
   '配速 Pace (min/km)': 'Pace (min/km)',
   '心率 Heart Rate (bpm)': 'Heart Rate (bpm)',
   '距离 Distance (km)': 'Distance (km)',
@@ -141,6 +147,9 @@ const ENGLISH_TEXT = {
   '总跑步时间': 'Total Running Time',
   '最新心率': 'Latest Heart Rate',
   '最近用时': 'Latest Duration',
+  '最近蛙泳距离': 'Latest Breaststroke Distance',
+  '最近蛙泳配速': 'Latest Breaststroke Pace',
+  '最近蛙泳心率': 'Latest Breaststroke Heart Rate',
   '平均步频': 'Average Cadence',
   '平均步幅': 'Average Stride',
   '计算/估算步幅': 'Calculated/Estimated Stride',

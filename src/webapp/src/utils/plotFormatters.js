@@ -61,7 +61,7 @@ function formatDurationHours(value, language = 'zh-CN') {
   return isEnglishLanguage(language) ? `${minutes} min` : `${minutes}分钟`;
 }
 
-function formatPace(value) {
+function formatPace(value, distanceUnit = 'km') {
   if (!isFiniteNumber(value)) {
     return '--';
   }
@@ -70,7 +70,7 @@ function formatPace(value) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = Math.abs(totalSeconds % 60);
 
-  return `${minutes}:${String(seconds).padStart(2, '0')} /km`;
+  return `${minutes}:${String(seconds).padStart(2, '0')} /${distanceUnit}`;
 }
 
 function formatWrappedClockLabel(value) {
@@ -97,15 +97,18 @@ function formatBySeriesName(seriesName, value, language = 'zh-CN') {
   }
 
   if (normalized.includes('配速') || normalized.includes('pace')) {
-    return formatPace(value);
+    return formatPace(value, normalized.endsWith('(min/100 m)') ? '100 m' : 'km');
   }
 
   if (normalized.includes('距离') || normalized.includes('distance')) {
+    if (normalized.endsWith('(m)')) {
+      return isFiniteNumber(value) ? `${formatNumber(value, 2)} m` : '--';
+    }
     return `${formatNumber(value, 2)} km`;
   }
 
   if (normalized.includes('hrc')) {
-    return `${formatNumber(value, 3)} m/beat`;
+    return isFiniteNumber(value) ? `${formatNumber(value, 3)} m/beat` : '--';
   }
 
   if (normalized.includes('speed')) {
@@ -129,7 +132,7 @@ function formatBySeriesName(seriesName, value, language = 'zh-CN') {
   }
 
   if (normalized.includes('心率') || normalized.includes('heart')) {
-    return `${formatNumber(value, 0)} bpm`;
+    return isFiniteNumber(value) ? `${formatNumber(value, 0)} bpm` : '--';
   }
 
   if (
@@ -180,13 +183,21 @@ function buildTooltipRows(params, formatter, language = 'zh-CN') {
     .join('<br/>');
 }
 
-function genericTooltipFormatter(params, language = 'zh-CN') {
+function formatSwimSlot(label, language, multiline = false) {
+  const match = /^(\d{4}-\d{2}-\d{2}) #(\d+)$/.exec(String(label));
+  if (!match) return label;
+  const [, day, index] = match;
+  const session = isEnglishLanguage(language) ? 'Session ' + index : '第 ' + index + ' 场';
+  return day + (multiline ? '\n' : ' · ') + session;
+}
+
+function genericTooltipFormatter(params, language = 'zh-CN', formatHeader = (header) => header) {
   const points = Array.isArray(params) ? params : [params];
   if (!points.length) {
     return '';
   }
 
-  const header = tooltipHeader(points[0]);
+  const header = formatHeader(tooltipHeader(points[0]));
   const rows = buildTooltipRows(points, formatBySeriesName, language);
   return header ? `${header}<br/>${rows}` : rows;
 }
@@ -309,6 +320,8 @@ function createTooltipFormatter(chartId, language = 'zh-CN') {
       return sleepScheduleFormatter;
     case 'running':
       return (params) => runningFormatter(params, language);
+    case 'breaststroke':
+      return (params) => genericTooltipFormatter(params, language, (header) => formatSwimSlot(header, language));
     case 'balance':
       return (params) => balanceTooltipFormatter(params, language);
     case 'radar-goal':
@@ -650,8 +663,27 @@ export function buildChartOption(chart, theme = 'dark', language = 'zh-CN') {
   const source = localizedChart?.option || {};
   const tooltip = source.tooltip || {};
   const mergedXAxis = mergeAxis(source.xAxis, themeTokens, 'category');
+  if (chart?.id === 'breaststroke' && mergedXAxis.type === 'category') {
+    mergedXAxis.axisLabel.formatter = (value) => formatSwimSlot(value, language, true);
+  }
   const mergedYAxisBase = mergeAxis(source.yAxis, themeTokens, 'value');
-  const mergedYAxis = chart?.id === 'sleep-schedule' ? applySleepScheduleAxisFormatting(mergedYAxisBase) : mergedYAxisBase;
+  let mergedYAxis = chart?.id === 'sleep-schedule' ? applySleepScheduleAxisFormatting(mergedYAxisBase) : mergedYAxisBase;
+  if (chart?.id === 'breaststroke' && Array.isArray(mergedYAxis)) {
+    mergedYAxis = mergedYAxis.map((axis) => {
+      const isPace = axis.name?.endsWith('(min/100 m)');
+      const isHrc = axis.name === 'HRC (m/beat)';
+      if (!isPace && !isHrc) return axis;
+      return {
+        ...axis,
+        axisLabel: {
+          ...axis.axisLabel,
+          formatter: isPace
+            ? (value) => formatPace(value, '100 m').split(' ')[0]
+            : (value) => formatNumber(value, 3),
+        },
+      };
+    });
+  }
 
   return {
     ...source,

@@ -20,7 +20,7 @@ const SECTION_DEFINITIONS = [
   {
     key: 'performance',
     accent: '#4f7cff',
-    leadIds: ['running'],
+    leadIds: ['running', 'breaststroke'],
     supportIds: ['running-form', 'running-hrc', 'hhh-frequency', 'hhh-interval'],
   },
 ];

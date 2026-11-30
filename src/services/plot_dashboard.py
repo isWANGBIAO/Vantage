@@ -2,7 +2,10 @@
 import pandas as pd
 import re
 
+from collections import Counter
+
 from src.scripts import plot as plot_module
+from src.services.breaststroke import read_breaststroke_sessions
 
 
 class PlotDataUnavailable(ValueError):
@@ -38,7 +41,10 @@ TIME_SOURCE_CHART_IDS = [
     'running',
     'running-form',
     'running-hrc',
+    'breaststroke',
 ]
+BREASTSTROKE_TITLE = '蛙泳趋势'
+BREASTSTROKE_DESCRIPTION = '按场次查看蛙泳距离、每 100 米配速、心率与 HRC（游速 ÷ 心率）。缺失指标留空。'
 RUNNING_WARNING_CONFIG = {
     'running': {
         'id': 'running-missing-main',
@@ -1577,6 +1583,90 @@ def _build_running_hrc_dashboard_chart(running_df):
     )
 
 
+def _build_breaststroke_dashboard_chart(data_frame):
+    sessions = [
+        (day, distance, pace, heart_rate, 100 / pace / heart_rate if pace and heart_rate else None)
+        for day, distance, pace, heart_rate in read_breaststroke_sessions(data_frame)
+    ]
+    if not sessions:
+        raise PlotDataUnavailable('暂无可绘制的蛙泳记录')
+
+    sessions_per_day = Counter(session[0] for session in sessions)
+    session_number = Counter()
+    slots = []
+    for date, *_ in sessions:
+        session_number[date] += 1
+        day = date.isoformat()
+        slots.append(f'{day} #{session_number[date]}' if sessions_per_day[date] > 1 else day)
+
+    metrics = [
+        (1, '距离 (m)', '最近蛙泳距离', plot_module.COLORS['blue'], lambda value: f'{value:g} m'),
+        (2, '配速 (min/100 m)', '最近蛙泳配速', plot_module.COLORS['orange'],
+         lambda value: f'{plot_module._format_minutes_to_mmss(value)} /100 m'),
+        (3, '心率 (bpm)', '最近蛙泳心率', plot_module.COLORS['red'], lambda value: f'{value} bpm'),
+        (4, 'HRC (m/beat)', '最新 HRC', plot_module.COLORS['purple'], lambda value: f'{value:.3f} m/beat'),
+    ]
+    axes, series, summary = [], [], []
+    for column, label, summary_label, color, format_value in metrics:
+        recorded = [(session[0], session[column]) for session in sessions
+                    if _to_chart_number(session[column], 4) is not None]
+        if not recorded:
+            continue
+        axis_index = len(axes)
+        minimum = min(value for _, value in recorded)
+        maximum = max(value for _, value in recorded)
+        minimum_padding = {1: 10, 2: 0.1, 3: 2, 4: 0.02}[column]
+        padding = max((maximum - minimum) * 0.12, minimum_padding)
+        axes.append({
+            'type': 'value',
+            'name': label,
+            'position': 'left' if axis_index in (0, 3) else 'right',
+            'offset': 74 if axis_index == 3 else 62 if axis_index == 2 else 0,
+            'scale': True,
+            'inverse': column == 2,
+            'min': max(0, round(minimum - padding, 4)),
+            'max': round(maximum + padding, 4),
+            'nameLocation': 'start' if column == 2 else 'end',
+            'nameTextStyle': {'align': 'right' if column == 2 or axis_index == 3 else 'left'},
+            'splitLine': {'show': axis_index == 0},
+        })
+        series.append({
+            'name': label,
+            'type': 'line',
+            'smooth': True,
+            'smoothMonotone': 'x',
+            'showSymbol': True,
+            'symbolSize': 7,
+            'connectNulls': False,
+            'lineStyle': {'color': color, 'width': 2.5, 'type': 'dashed' if column == 4 else 'solid'},
+            'itemStyle': {'color': color},
+            'yAxisIndex': axis_index,
+            'data': [[slot, _to_chart_number(session[column], 4)] for slot, session in zip(slots, sessions)],
+        })
+        summary.append({'label': summary_label, 'value': format_value(recorded[-1][1])})
+
+    start = _zoom_start(len(slots), 45)
+    return _build_chart(
+        'breaststroke', BREASTSTROKE_TITLE, BREASTSTROKE_DESCRIPTION,
+        {
+            'tooltip': {'trigger': 'axis'},
+            'legend': {'top': 8},
+            'toolbox': {'right': 12, 'feature': {'saveAsImage': {}}},
+            'dataZoom': [
+                {'type': 'inside', 'xAxisIndex': 0, 'start': start, 'end': 100},
+                {'type': 'slider', 'xAxisIndex': 0, 'start': start, 'end': 100, 'bottom': 8},
+            ],
+            'grid': {'top': 72, 'left': 125 if len(axes) == 4 else 56,
+                     'right': 108 if len(axes) >= 3 else 68, 'bottom': 72,
+                     'containLabel': True},
+            'xAxis': {'type': 'category', 'data': slots, 'boundaryGap': True},
+            'yAxis': axes,
+            'series': series,
+        },
+        formatter='generic', height=430, summary=summary,
+    )
+
+
 def build_plot_dashboard_data():
     data_frame = None
     data_frame_error = None
@@ -1743,6 +1833,14 @@ def build_plot_dashboard_data():
             lambda: _build_running_hrc_dashboard_chart(get_running_metrics()),
             formatter='generic',
             height=400,
+        ),
+        _safe_chart(
+            'breaststroke',
+            BREASTSTROKE_TITLE,
+            BREASTSTROKE_DESCRIPTION,
+            lambda: _build_breaststroke_dashboard_chart(get_time_data()),
+            formatter='generic',
+            height=430,
         ),
     ]
 

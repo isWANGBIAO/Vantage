@@ -30,6 +30,25 @@ test('balance chart localizes actual and daily consumption metadata', () => {
   assert.deepEqual(chart.option.series.map((item) => item.name), ['Actual Consumption', 'Daily Consumption']);
 });
 
+test('breaststroke localizes the chart, its summary, and its empty state', () => {
+  const chart = localizePlotChart({
+    id: 'breaststroke',
+    title: '蛙泳趋势',
+    description: '按场次查看蛙泳距离、每 100 米配速、心率与 HRC（游速 ÷ 心率）。缺失指标留空。',
+    message: '暂无可绘制的蛙泳记录',
+    summary: ['最近蛙泳距离', '最近蛙泳配速', '最近蛙泳心率'].map((label) => ({ label })),
+    option: { yAxis: [{ name: '距离 (m)' }, { name: '配速 (min/100 m)' }, { name: '心率 (bpm)' }] },
+  }, 'en-US');
+
+  assert.equal(chart.title, 'Breaststroke Trend');
+  assert.match(chart.description, /distance, pace per 100 m, heart rate, and HRC/i);
+  assert.equal(chart.message, 'No breaststroke records to plot.');
+  assert.deepEqual(chart.summary.map(({ label }) => label), [
+    'Latest Breaststroke Distance', 'Latest Breaststroke Pace', 'Latest Breaststroke Heart Rate',
+  ]);
+  assert.deepEqual(chart.option.yAxis.map(({ name }) => name), ['Distance (m)', 'Pace (min/100 m)', 'Heart Rate (bpm)']);
+});
+
 test('localizePlotChart translates backend chart metadata and option labels for English', () => {
   const chart = {
     id: 'time-allocation',
