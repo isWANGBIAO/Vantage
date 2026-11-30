@@ -22,8 +22,16 @@ def test_run_bat_release_flow_keeps_source_cleanup_scoped():
     assert 'find ":5173"' not in content
     assert 'find ":8000"' not in content
     assert 'cleanup_vantage_python_processes.py' in content
-    assert 'taskkill /IM Vantage.exe /F' in content
-    assert 'taskkill /IM VantageBackend.exe /F' in content
+    assert 'taskkill /IM Vantage.exe /F' not in content
+    assert 'taskkill /IM VantageBackend.exe /F' not in content
+    _assert_fragments_in_order(
+        content,
+        [
+            'stop-vantage-for-upgrade.ps1" -InstallDirectory "%INSTALL_ROOT%"',
+            'Could not close the existing Vantage installation. Setup was not started.',
+            'Installing and launching Vantage...',
+        ],
+    )
 
 
 def test_run_bat_uses_verified_desktop_launch_instead_of_inheriting_the_build_shell():

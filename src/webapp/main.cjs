@@ -40,6 +40,7 @@ const { loadAppIcon } = require('./src/utils/appIcon.cjs');
 const { handleWindowCloseShortcut } = require('./src/utils/windowCloseShortcut.cjs');
 const { createCrashDiagnostics } = require('./src/utils/crashDiagnostics.cjs');
 const { prepareIndependentLaunch } = require('./src/utils/desktopLaunch.cjs');
+const { isUpdateQuitRelay, isUpdateQuitRequest, relayUpdateQuit } = require('./src/utils/updateQuit.cjs');
 const { startExitObserver, monitorExitObserver, isSessionProcessAlive } = require('./src/utils/exitObserver.cjs');
 const { installNeverStopBridge } = require('./src/utils/neverStopBridge.cjs');
 const { createNeverStopQuitGate } = require('./src/utils/neverStopLifecycle.cjs');
@@ -49,7 +50,8 @@ const { retireLegacyStartup } = require('./never-stop/core/legacy-startup.cjs');
 const packageJson = require('./package.json');
 // A packaged app never trusts a launcher-supplied helper override for its
 // isolation evidence. Development launches keep their existing ownership.
-const desktopStartup = prepareIndependentLaunch({
+const updateQuitRelay = isUpdateQuitRelay({ platform: process.platform, isPackaged: app.isPackaged, argv: process.argv });
+const desktopStartup = updateQuitRelay ? { action: 'update-quit-relay' } : prepareIndependentLaunch({
     isPackaged: app.isPackaged,
     appExecutable: process.execPath,
     backendExecutable: app.isPackaged ? resolveBundledBackendExecutable({ env: {} }) : null,
@@ -817,7 +819,9 @@ function createTray() {
 // the independently-created replacement is trying to start.
 const gotTheLock = desktopStartup.action === 'continue' && app.requestSingleInstanceLock();
 
-if (desktopStartup.action === 'failed') {
+if (updateQuitRelay) {
+    relayUpdateQuit(app);
+} else if (desktopStartup.action === 'failed') {
     void app.whenReady().then(() => {
         dialog.showErrorBox('Vantage 启动失败', '无法确认独立的 Windows 启动环境。为避免启动器退出时连带关闭 Vantage，本次未继续启动。请从开始菜单重试。');
         app.exit(1);
@@ -909,7 +913,15 @@ if (desktopStartup.action === 'failed') {
         }).catch(() => log.warn('Exit observer unavailable: initialization failed'));
     }
 
-    app.on('second-instance', () => {
+    app.on('second-instance', (_event, _argv, _cwd, data) => {
+        if (isUpdateQuitRequest({ platform: process.platform, isPackaged: app.isPackaged, data })) {
+            if (!app.isQuitting) {
+                log.info('Installer requested graceful Vantage shutdown');
+                app.isQuitting = true;
+                app.quit();
+            }
+            return;
+        }
         log.info('Second instance detected, focusing existing window');
         if (mainWindow) {
             if (mainWindow.isMinimized()) {

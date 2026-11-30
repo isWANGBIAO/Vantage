@@ -94,6 +94,10 @@
             "vantage.cmd",
             "vantage-cli-path.ps1"
           ]
+        },
+        {
+          "from": "scripts/stop-vantage-for-upgrade.ps1",
+          "to": "stop-vantage-for-upgrade.ps1"
         }
       ],
       "target": [

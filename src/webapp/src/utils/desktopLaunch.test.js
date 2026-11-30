@@ -148,11 +148,13 @@ test('helper calls have bounded waits and no inherited credentials or Node overr
 test('main verifies independence before taking the singleton lock or writing a session', async () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(new URL('../../main.cjs', import.meta.url), 'utf8');
-    const gate = source.indexOf('const desktopStartup = prepareIndependentLaunch(');
+    const gate = source.indexOf('const desktopStartup = updateQuitRelay ?');
     assert.ok(gate > 0);
     assert.ok(gate < source.indexOf('app.requestSingleInstanceLock()'));
     assert.ok(gate < source.indexOf('crashDiagnostics = createCrashDiagnostics('));
     assert.match(source.slice(gate, source.indexOf('let buildInfo', gate)), /isPackaged: app\.isPackaged/);
+    assert.match(source.slice(gate, source.indexOf('let buildInfo', gate)), /: prepareIndependentLaunch\(/);
+    assert.match(source.slice(gate, source.indexOf('else if (desktopStartup.action', gate)), /if \(updateQuitRelay\) \{\s*relayUpdateQuit\(app\);/);
     assert.match(source.slice(gate, source.indexOf('let buildInfo', gate)), /resolveBundledBackendExecutable\(\{ env: \{\} \}\)/);
     assert.match(source, /desktopStartup\.action === 'failed'/);
     assert.match(source, /desktopStartup\.action === 'relaunched'/);

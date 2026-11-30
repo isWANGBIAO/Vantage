@@ -140,6 +140,14 @@ test('Electron main process loads the bounded logger factory but starts with a n
   );
 });
 
+test('the installer command follows the normal quit gate without reopening a window', () => {
+  const handler = mainSource.slice(mainSource.indexOf("app.on('second-instance'"));
+  const quitCommand = handler.slice(0, handler.indexOf("log.info('Second instance detected"));
+  assert.match(quitCommand, /isUpdateQuitRequest\(/);
+  assert.match(quitCommand, /app\.isQuitting = true;\s*app\.quit\(\);\s*\}\s*return;/);
+  assert.doesNotMatch(quitCommand, /mainWindow|app\.exit\(/);
+});
+
 test('Electron main process has no recursive inline file and console logger', () => {
   assert.doesNotMatch(mainSource, /function\s+writeLog\s*\(/);
   assert.doesNotMatch(mainSource, /fs\.appendFileSync\(logFile,/);

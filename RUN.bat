@@ -146,8 +146,11 @@ rem blockmap and drop the rest. Both are matched by full file name, because the
 rem blockmap's own name ends in ".exe.blockmap".
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir = '%PROJECT_ROOT%src\\webapp\\electron-dist'; $keepName = [System.IO.Path]::GetFileName('%INSTALLER_PATH%'); $keepBlockmap = $keepName + '.blockmap'; $stale = Get-ChildItem -Path $dir -File | Where-Object { ($_.Name -like 'Vantage Setup *.exe' -and $_.Name -ne $keepName) -or ($_.Name -like '*.blockmap' -and $_.Name -ne $keepBlockmap) -or $_.Name -like '*.nsis.7z' }; if ($stale) { $freed = ($stale | Measure-Object Length -Sum).Sum; $count = ($stale | Measure-Object).Count; $stale | Remove-Item -Force; Write-Host ('      Removed ' + $count + ' stale installer artifact(s), freed ' + [math]::Round($freed / 1GB, 2) + ' GB') } else { Write-Host '      No stale installer artifacts to remove' }"
 
-taskkill /IM Vantage.exe /F >nul 2>&1
-taskkill /IM VantageBackend.exe /F >nul 2>&1
+powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PROJECT_ROOT%src\webapp\scripts\stop-vantage-for-upgrade.ps1" -InstallDirectory "%INSTALL_ROOT%"
+if errorlevel 1 (
+    echo       Could not close the existing Vantage installation. Setup was not started.
+    exit /b 1
+)
 call :StepDone "Silent install prepared"
 
 call :StepStart "[8/8] Installing and launching Vantage..."
