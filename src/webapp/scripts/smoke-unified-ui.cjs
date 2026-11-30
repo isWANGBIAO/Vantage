@@ -57,6 +57,10 @@ let smokeSession;
 let providerConfig = { version: 2, selected_provider: null, providers: {} };
 let inheritedProviderRouteOverride = null;
 const pendingDiscoveries = [];
+const shoppingPath = '/api/v1/finance/purchase-recommendations';
+const pendingShoppingResponses = [];
+let holdShoppingLanguage = null;
+let englishShoppingReason = 'Synthetic recommendation for reading.';
 
 function syntheticProviders() {
     return { version: 2, selected_provider: 'alpha', providers: Object.fromEntries(['alpha', 'beta'].map(route => [route, {
@@ -173,7 +177,6 @@ const readFixtures = {
         commits: [], stats: { completion_rate: 0, total_tasks: 1, completed_tasks: 0 },
     },
     '/api/v1/finance/balance-sheet': { sheets: [], summary: {}, source: {} },
-    '/api/v1/finance/purchase-recommendations': { recommendation_groups: [], dismissed_count: 0 },
     '/api/v1/finance/purchase-recommendations/dismissed': { items: [], count: 0 },
     '/api/v1/plots/data': { charts: [
         syntheticSleepChart(),
@@ -231,12 +234,6 @@ const fixtureStatus = {};
 if (runsRecoveryCase('aqi')) {
     readFixtures['/api/v1/system/air-quality'] = { aqi: 62, city: 'Synthetic city', level: 'Moderate', color: '#aaa', status: 'ready' };
 }
-if (runsRecoveryCase('purchase-restore')) {
-    readFixtures['/api/v1/finance/purchase-recommendations'] = {
-        status: 'ready', cache_key: 'synthetic-cache', dismissed_count: 0,
-        recommendation_groups: [{ key: 'practical', title: 'Synthetic practical', items: [{ name: 'Synthetic desk lamp', reason: 'Synthetic recommendation' }] }],
-    };
-}
 if (runsRecoveryCase('finance-unavailable')) {
     readFixtures['/api/v1/finance/balance-sheet'] = {
         status: 'unavailable', source: { available: false, path: '/synthetic/private/Balance Sheet.xlsx' },
@@ -261,12 +258,27 @@ function settingsState() {
     } : null, runtime_paths: {}, migration: {} };
 }
 
+function syntheticShoppingRecommendations(language, regenerate) {
+    const english = language === 'en-US';
+    const recommendation = english
+        ? { name: 'Synthetic desk lamp', reason: englishShoppingReason }
+        : { name: '合成台灯', reason: regenerate ? '重新生成的中文建议。' : '方便阅读的中文建议。' };
+    return {
+        status: 'ready', output_language: language, cache_key: `synthetic-${language}`,
+        from_cache: !regenerate, dismissed_count: 0,
+        recommendation_groups: runsRecoveryCase('purchase-restore') || runsRecoveryCase('purchase-language') ? [{
+            key: 'practical', title: english ? 'Synthetic practical' : '合成实用建议', items: [recommendation],
+        }] : [],
+    };
+}
+
 async function serveFixture(req, res) {
-    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const { pathname, searchParams } = url;
     const body = [];
     for await (const chunk of req) body.push(chunk);
     const payload = body.length ? JSON.parse(Buffer.concat(body).toString()) : undefined;
-    calls.push({ method: req.method, pathname, query: Object.fromEntries(new URL(req.url, 'http://127.0.0.1').searchParams), ...(payload ? { payload } : {}) });
+    calls.push({ method: req.method, pathname, query: Object.fromEntries(searchParams), ...(payload ? { payload } : {}) });
     if (req.method === 'GET' && pathname === '/api/v1/camera/stream' && runsRecoveryCase('camera-preview')) {
         cameraAttempts++;
         res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
@@ -354,6 +366,16 @@ async function serveFixture(req, res) {
         }
         state.revision = 'b'.repeat(64);
         result = state;
+    }
+    else if ((req.method === 'GET' && pathname === shoppingPath)
+        || (req.method === 'POST' && pathname === `${shoppingPath}/regenerate`)) {
+        const regenerate = req.method === 'POST';
+        const language = regenerate ? payload?.output_language : searchParams.get('output_language');
+        assert.ok(language === 'en-US' || language === 'zh-CN', 'Shopping requests must specify their output language.');
+        if (!regenerate && language === holdShoppingLanguage) {
+            await new Promise(resolve => pendingShoppingResponses.push(resolve));
+        }
+        result = syntheticShoppingRecommendations(language, regenerate);
     }
     else if (req.method === 'POST' && pathname === '/api/v1/finance/purchase-recommendations/dismiss') {
         const item = { ...payload.item, id: 1, group_key: payload.group_key, cache_key: payload.cache_key };
@@ -571,6 +593,29 @@ async function navigate(hash, selector, text) {
             && node?.getClientRects().length > 0 && (!text || node.innerText.includes(text));
     }, hash, selector, text);
     await waitForNetworkIdle();
+}
+
+async function selectDisplayLanguage(language) {
+    await evaluate(language => {
+        const select = document.querySelector('.app-language-select');
+        select.value = language;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, language);
+    await waitForFixture(`saved display language ${language}`, () => settings.display_language === language);
+}
+
+function shoppingVisible(title, group, item, reason) {
+    const card = document.querySelector('.expense-purchase-card');
+    return card?.getClientRects().length > 0
+        && card.querySelector('h3')?.textContent === title
+        && card.querySelector('.expense-purchase-group h4')?.textContent === group
+        && card.querySelector('.expense-purchase-item-head strong')?.textContent === item
+        && card.querySelector('.expense-purchase-item')?.textContent.includes(reason);
+}
+
+function releaseShoppingResponses() {
+    holdShoppingLanguage = null;
+    for (const resolve of pendingShoppingResponses.splice(0)) resolve();
 }
 
 async function openSettings() {
@@ -904,6 +949,41 @@ async function exerciseUi() {
             && !document.querySelector('.expense-purchase-dismissed-item'));
         assert.equal(calls.filter(call => call.pathname.endsWith('/regenerate')).length, generationCalls, 'Restore must not invoke the model.');
         console.log('PASS restoring one dismissed purchase item returns its card without generation (#84)');
+    }
+    if (runsRecoveryCase('purchase-language')) {
+        const english = ['AI Shopping Ideas', 'Synthetic practical', 'Synthetic desk lamp', 'Synthetic recommendation for reading.'];
+        const chinese = ['AI 购物推荐', '合成实用建议', '合成台灯', '方便阅读的中文建议。'];
+        await waitFor('English shopping group and recommendation text', shoppingVisible, ...english);
+        holdShoppingLanguage = 'zh-CN';
+        try {
+            await selectDisplayLanguage('zh-CN');
+            await waitForFixture('Chinese shopping request', () => pendingShoppingResponses.length > 0);
+            await waitFor('previous English suggestion stays visible until Chinese is ready', shoppingVisible, chinese[0], ...english.slice(1));
+            releaseShoppingResponses();
+            await waitFor('new Chinese shopping group and recommendation text', shoppingVisible, ...chinese);
+            assert.equal(await evaluate(() => document.querySelector('.expense-purchase-body')?.lang), 'zh-CN');
+            await click('.expense-purchase-actions .expense-refresh-button', '重新生成');
+            await waitFor('manual regeneration uses Chinese too', shoppingVisible, ...chinese.slice(0, 3), '重新生成的中文建议。');
+            assert.ok(calls.some(call => call.method === 'POST' && call.pathname === `${shoppingPath}/regenerate`
+                && call.payload?.output_language === 'zh-CN'), 'Explicit regeneration must share the display language.');
+            await selectDisplayLanguage('en-US');
+            await waitFor('English text restored without leaving Expense Sheet', shoppingVisible, ...english);
+
+            // A slow result from a superseded language must never replace a newer one.
+            holdShoppingLanguage = 'zh-CN';
+            await selectDisplayLanguage('zh-CN');
+            await waitForFixture('held superseded Chinese request', () => pendingShoppingResponses.length > 0);
+            englishShoppingReason = 'Latest English recommendation.';
+            const latestEnglish = [...english.slice(0, 3), englishShoppingReason];
+            await selectDisplayLanguage('en-US');
+            await waitFor('latest English response while Chinese request is held', shoppingVisible, ...latestEnglish);
+            releaseShoppingResponses();
+            await waitForNetworkIdle();
+            assert.equal(await evaluate(shoppingVisible, ...latestEnglish), true, 'A stale Chinese response must not replace English ideas.');
+        } finally {
+            releaseShoppingResponses();
+        }
+        console.log('PASS Shopping Ideas follows the display language for both cached loads and regeneration, retaining old cards and rejecting stale responses');
     }
     await navigate('plots', '.app-main', 'Synthetic sleep chart');
     await waitFor('production chart rendering', () => [...document.querySelectorAll('.app-main canvas')].some(canvas => canvas.getClientRects().length && canvas.width > 0));

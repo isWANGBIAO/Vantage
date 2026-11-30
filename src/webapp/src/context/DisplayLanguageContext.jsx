@@ -44,6 +44,7 @@ export function DisplayLanguageProvider({ children }) {
     displayLanguage: DEFAULT_DISPLAY_LANGUAGE,
     systemLocale: getBrowserLocale(),
   }));
+  const [languageReady, setLanguageReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,11 +57,13 @@ export function DisplayLanguageProvider({ children }) {
 
       startTransition(() => {
         setLanguageState(buildLanguageState(nextState));
+        setLanguageReady(true);
       });
     };
 
     void initializeLanguageState().catch((error) => {
       console.warn('Failed to load backend display language.', error);
+      if (!cancelled) setLanguageReady(true);
     });
 
     return () => {
@@ -74,6 +77,7 @@ export function DisplayLanguageProvider({ children }) {
 
     startTransition(() => {
       setLanguageState(nextState);
+      setLanguageReady(true);
     });
 
     return nextState;
@@ -94,11 +98,12 @@ export function DisplayLanguageProvider({ children }) {
 
     return {
       ...languageState,
+      languageReady,
       t,
       languageOptions,
       setDisplayLanguage,
     };
-  }, [languageState]);
+  }, [languageState, languageReady]);
 
   return (
     <DisplayLanguageContext.Provider value={value}>

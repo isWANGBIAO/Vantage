@@ -252,8 +252,8 @@ function SheetTable({ sheet, t }) {
   );
 }
 
-export default function ExpenseSheet({ theme = 'dark' }) {
-  const { effectiveLanguage, t } = useDisplayLanguage();
+export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
+  const { effectiveLanguage, languageReady, t } = useDisplayLanguage();
   const [data, setData] = useState(null);
   const [balanceChart, setBalanceChart] = useState(null);
   const [balanceChartError, setBalanceChartError] = useState('');
@@ -279,6 +279,11 @@ export default function ExpenseSheet({ theme = 'dark' }) {
   const [dismissedPurchaseCount, setDismissedPurchaseCount] = useState(0);
   const copyStatusResetRef = useRef(null);
   const purchaseCopyStatusResetRef = useRef(null);
+  const purchaseRequestRef = useRef(null);
+  const visiblePurchaseLanguageRef = useRef(null);
+  visiblePurchaseLanguageRef.current = isVisible && languageReady ? effectiveLanguage : null;
+  const purchaseGenericError = t('expense.error.generic');
+  const purchaseLanguageMismatch = t('expense.purchase.language_mismatch');
   const selectedModelOption = findModelOption(availableModels, selectedModel);
   const reasoningOptions = getReasoningOptionsForModel(selectedModelOption?.model);
   const displayedReasoningEffort = normalizeReasoningEffortForModel(
@@ -358,6 +363,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
     const config = {
       recommendation_count: normalizedCount,
       reasoning_effort: displayedReasoningEffort,
+      output_language: effectiveLanguage,
     };
     if (selectedModelOption?.model) {
       config.model = selectedModelOption.model;
@@ -371,6 +377,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
     return config;
   }, [
     displayedReasoningEffort,
+    effectiveLanguage,
     fastModeEnabled,
     purchaseRecommendationCount,
     selectedModelOption,
@@ -390,12 +397,16 @@ export default function ExpenseSheet({ theme = 'dark' }) {
       : '/api/v1/finance/purchase-recommendations';
   }, [buildPurchaseRequestConfig]);
 
-  const fetchPurchaseRecommendations = useCallback(async ({ regenerate = false, silent = false } = {}) => {
-    if (regenerate) {
-      setPurchaseGenerating(true);
-    } else if (!silent) {
-      setPurchaseLoading(true);
-    }
+  const fetchPurchaseRecommendations = useCallback(async ({ regenerate = false } = {}) => {
+    if (visiblePurchaseLanguageRef.current !== effectiveLanguage) return;
+    purchaseRequestRef.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    purchaseRequestRef.current = controller;
+    const isCurrent = () => !signal.aborted && purchaseRequestRef.current === controller
+      && visiblePurchaseLanguageRef.current === effectiveLanguage;
+    setPurchaseGenerating(regenerate);
+    setPurchaseLoading(!regenerate);
     setPurchaseError('');
 
     try {
@@ -403,24 +414,36 @@ export default function ExpenseSheet({ theme = 'dark' }) {
         ? await fetchBackendJson('/api/v1/finance/purchase-recommendations/regenerate', {
           method: 'POST',
           retryPolicy: 'mutation',
+          signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(buildPurchaseRequestConfig()),
         })
         : await fetchBackendJson(buildPurchaseRecommendationUrl(), {
           retryPolicy: 'load',
+          signal,
         });
+      if (!isCurrent()) return;
       if (payload?.status === 'error') {
-        throw new Error(payload.details || payload.error || t('expense.error.generic'));
+        throw new Error(payload.details || payload.error || purchaseGenericError);
+      }
+      if (payload?.status === 'unavailable') {
+        throw new Error(payload.source?.error || purchaseGenericError);
+      }
+      if (payload?.output_language !== effectiveLanguage) {
+        throw new Error(purchaseLanguageMismatch);
       }
       setPurchaseRecommendations(payload);
       setDismissedPurchaseCount(Number(payload?.dismissed_count) || 0);
     } catch (err) {
-      setPurchaseError(err.message || t('expense.error.generic'));
+      if (isCurrent()) setPurchaseError(redactSensitiveText(err.message || purchaseGenericError));
     } finally {
-      setPurchaseLoading(false);
-      setPurchaseGenerating(false);
+      if (isCurrent()) {
+        purchaseRequestRef.current = null;
+        setPurchaseLoading(false);
+        setPurchaseGenerating(false);
+      }
     }
-  }, [buildPurchaseRecommendationUrl, buildPurchaseRequestConfig, t]);
+  }, [buildPurchaseRecommendationUrl, buildPurchaseRequestConfig, effectiveLanguage, purchaseGenericError, purchaseLanguageMismatch]);
 
   const fetchData = useCallback(async (refresh = false) => {
     setIsLoading(true);
@@ -487,8 +510,10 @@ export default function ExpenseSheet({ theme = 'dark' }) {
   }, [fetchData]);
 
   useEffect(() => {
+    if (!isVisible || !languageReady) return undefined;
     void fetchPurchaseRecommendations();
-  }, [fetchPurchaseRecommendations]);
+    return () => purchaseRequestRef.current?.abort();
+  }, [fetchPurchaseRecommendations, isVisible, languageReady]);
 
   useEffect(() => {
     void fetchDismissedPurchaseItems();
@@ -710,6 +735,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
       ? t('expense.purchase.copy_failed')
       : t('expense.purchase.copy_json');
   const purchaseDismissedCount = Number(purchaseRecommendations?.dismissed_count ?? dismissedPurchaseCount) || 0;
+  const oldPurchaseLanguage = Boolean(purchaseRecommendations && purchaseRecommendations.output_language !== effectiveLanguage);
   const purchaseRecommendationMix = purchaseRecommendations?.recommendation_mix;
   const purchaseRandomActual = Number(purchaseRecommendationMix?.random?.actual) || 0;
   const purchaseContextualActual = Number(purchaseRecommendationMix?.contextual?.actual) || 0;
@@ -787,7 +813,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
               type="button"
               className="secondary-button"
               onClick={handleCopyPurchaseJson}
-              disabled={!purchaseRecommendations}
+              disabled={!purchaseRecommendations || oldPurchaseLanguage}
             >
               <Copy size={15} />
               {purchaseCopyLabel}
@@ -796,7 +822,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
               type="button"
               className="expense-refresh-button"
               onClick={() => fetchPurchaseRecommendations({ regenerate: true })}
-              disabled={purchaseGenerating}
+              disabled={!languageReady || purchaseLoading || purchaseGenerating}
             >
               <RefreshCw size={16} className={purchaseGenerating ? 'spin-animation' : ''} />
               {purchaseGenerating ? t('expense.purchase.generating') : t('expense.purchase.regenerate')}
@@ -857,8 +883,10 @@ export default function ExpenseSheet({ theme = 'dark' }) {
           ) : null}
         </div>
 
-        {purchaseLoading ? (
-          <div className="expense-purchase-state">{t('expense.purchase.loading')}</div>
+        {purchaseLoading || oldPurchaseLanguage ? (
+          <div className="expense-purchase-state" role="status">{t(oldPurchaseLanguage
+            ? (purchaseLoading || purchaseGenerating ? 'expense.purchase.language_updating' : 'expense.purchase.language_previous')
+            : 'expense.purchase.loading')}</div>
         ) : null}
 
         {!purchaseLoading && purchaseError ? (
@@ -867,8 +895,8 @@ export default function ExpenseSheet({ theme = 'dark' }) {
           </div>
         ) : null}
 
-        {!purchaseLoading && !purchaseError && purchaseRecommendations ? (
-          <div className="expense-purchase-body">
+        {purchaseRecommendations ? (
+          <div className="expense-purchase-body" lang={purchaseRecommendations.output_language}>
             <div className="expense-purchase-content">
               <div className="expense-purchase-meta">
                 <span>{purchaseRecommendations.from_cache ? t('expense.purchase.cached') : t('expense.purchase.fresh')}</span>
@@ -938,6 +966,7 @@ export default function ExpenseSheet({ theme = 'dark' }) {
                               type="button"
                               className="expense-purchase-dismiss-button"
                               onClick={() => handleDismissPurchaseItem(group.key, item)}
+                              disabled={oldPurchaseLanguage}
                               title={t('expense.purchase.dismiss')}
                               aria-label={t('expense.purchase.dismiss')}
                             >

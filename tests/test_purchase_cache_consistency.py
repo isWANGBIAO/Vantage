@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 
 from src.backend import finance_recommendations as recommendations
+from src.services import action_plan_language
 
 
 def context_at(time, data="unchanged", calendar="weekday"):
@@ -43,9 +44,15 @@ def purchase_api(tmp_path, monkeypatch):
                 assert release.wait(10), "Synthetic model request was not released"
             mode = kwargs["metadata"]["purchase_recommendation_mode"]
             count = kwargs["metadata"]["purchase_recommendation_count"]
+            language = kwargs["metadata"]["purchase_output_language"]
+            marker = "English (en-US)" if language == "en-US" else "Simplified Chinese (zh-CN)"
+            assert f"Output language: {marker}" in kwargs["messages"][-1]["content"]
             return {"content": json.dumps({"recommendation_groups": [{
-                "key": "practical", "title": "Synthetic practical",
-                "items": [{"name": f"{mode}-{index}"} for index in range(count)],
+                "key": "practical", "title": "故意不同的模型标题",
+                "items": [{
+                    "name": f"{mode}-{index}",
+                    "reason": "Synthetic recommendation." if language == "en-US" else "模拟采购建议。",
+                } for index in range(count)],
             }]}), "model": "synthetic-model"}
 
     monkeypatch.setattr(recommendations, "LLMClient", FakeClient)
@@ -104,6 +111,88 @@ def test_dismissal_during_generation_is_applied_to_final_http_response(purchase_
             assert payload["recommendation_count_actual"] == 5
 
     asyncio.run(scenario())
+
+
+def test_language_setting_separates_disk_cache_for_both_modes_and_preserves_existing_languages(
+    purchase_api, monkeypatch,
+):
+    app, _, calls, *_ = purchase_api
+    settings = {"display_language": "zh-CN"}
+    monkeypatch.setattr(action_plan_language, "load_settings", lambda: settings.copy())
+    url = "/api/v1/finance/purchase-recommendations"
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            chinese = (await client.get(url, params={"recommendation_count": 6})).json()
+            assert chinese["output_language"] == "zh-CN"
+            assert chinese["recommendation_groups"][0]["title"] == "实用补缺"
+            assert {item["reason"] for item in chinese["recommendation_groups"][0]["items"]} == {"模拟采购建议。"}
+            assert len(calls) == 2
+
+            old_file = recommendations._purchase_recommendation_cache_file(chinese["cache_key"])
+            old_bytes = old_file.read_bytes()
+            settings["display_language"] = "en-US"
+            english = (await client.get(url, params={"recommendation_count": 6})).json()
+            assert english["output_language"] == "en-US"
+            assert english["cache_key"] != chinese["cache_key"]
+            assert english["recommendation_groups"][0]["title"] == "Practical Finds"
+            assert {item["reason"] for item in english["recommendation_groups"][0]["items"]} == {"Synthetic recommendation."}
+            assert len(calls) == 4
+            assert old_file.read_bytes() == old_bytes
+
+            restored = (await client.get(url, params={
+                "recommendation_count": 6, "output_language": "zh-CN",
+            })).json()
+            assert restored["cache_key"] == chinese["cache_key"]
+            assert restored["from_cache"] is True
+            assert len(calls) == 4
+
+            forced = (await client.post(f"{url}/regenerate", json={
+                "recommendation_count": 6, "output_language": "en-US",
+            })).json()
+            assert forced["cache_key"] == english["cache_key"]
+            assert forced["output_language"] == "en-US"
+            assert forced["from_cache"] is False
+            assert len(calls) == 6
+            assert [(call["metadata"]["purchase_recommendation_mode"], call["metadata"]["purchase_output_language"])
+                    for call in calls] == [
+                ("contextual", "zh-CN"), ("random", "zh-CN"),
+                ("contextual", "en-US"), ("random", "en-US"),
+                ("contextual", "en-US"), ("random", "en-US"),
+            ]
+            assert old_file.read_bytes() == old_bytes
+
+    asyncio.run(scenario())
+
+
+def test_shopping_language_validation_does_not_start_generation(purchase_api):
+    app, _, calls, *_ = purchase_api
+    url = "/api/v1/finance/purchase-recommendations"
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get(url, params={"output_language": "fr-FR"})).status_code == 422
+            assert (await client.post(f"{url}/regenerate", json={"output_language": "fr-FR"})).status_code == 422
+            assert not calls
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("builder, kwargs", [
+    (recommendations._build_purchase_recommendation_messages, {"context_prompt": "合成上下文，原文不变"}),
+    (recommendations._build_purchase_random_recommendation_messages, {"random_seed": "synthetic-seed"}),
+])
+def test_language_only_changes_prompt_tail_and_is_repeated_in_retry(builder, kwargs):
+    english = builder(**kwargs, output_language="en-US")
+    chinese = builder(**kwargs, output_language="zh-CN")
+    assert english[0] == chinese[0]
+    assert english[1]["content"].split("\n\nOutput language:")[0] == chinese[1]["content"].split("\n\nOutput language:")[0]
+    assert "Output language: English (en-US)." in english[1]["content"]
+    assert "Output language: Simplified Chinese (zh-CN)." in chinese[1]["content"]
+    assert "Do not translate JSON property names, group IDs, or recommendation_mode values." in english[1]["content"]
+    retry = recommendations._build_purchase_recommendation_retry_messages(english, "{}", 3, 0, output_language="en-US")
+    assert retry[:2] == english
+    assert "Output language: English (en-US)." in retry[-1]["content"]
 
 
 @pytest.mark.parametrize("changed", [

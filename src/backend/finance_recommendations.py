@@ -12,19 +12,22 @@ import uuid
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from src.core.config import Config
+from src.services.action_plan_language import resolve_action_plan_output_language
 from src.services.llm_client import LLMClient
 from src.utils.data_loader import DataLoader
 
 from . import chat as _chat
 
 router = APIRouter()
+
+PurchaseOutputLanguage = Literal["zh-CN", "en-US"]
 
 class PurchaseRecommendationDismissRequest(BaseModel):
     cache_key: Optional[str] = None
@@ -37,16 +40,22 @@ class PurchaseRecommendationRequest(BaseModel):
     provider_route: Optional[str] = None
     reasoning_effort: Optional[str] = None
     service_tier: Optional[str] = None
+    output_language: Optional[PurchaseOutputLanguage] = None
 
 PURCHASE_RECOMMENDATION_GROUPS = [
     ("practical", "实用补缺"),
     ("night_guard", "夜间防冲动"),
     ("wishlist", "愿望清单"),
 ]
+PURCHASE_RECOMMENDATION_GROUPS_EN = [
+    ("practical", "Practical Finds"),
+    ("night_guard", "Late-Night Impulse Guard"),
+    ("wishlist", "Wishlist"),
+]
 
 PURCHASE_RECOMMENDATION_CACHE_DIR = "balance_sheet_purchase_recommendations"
 
-PURCHASE_RECOMMENDATION_PROMPT_VERSION = 4
+PURCHASE_RECOMMENDATION_PROMPT_VERSION = 5
 
 DEFAULT_PURCHASE_RECOMMENDATION_COUNT = 12
 
@@ -77,13 +86,16 @@ def _stable_json_hash(payload):
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
-def _purchase_recommendation_cache_key(prompt_payload, request_config=None, context_hash=None, dismissed_hash=None):
+def _purchase_recommendation_cache_key(
+    prompt_payload, request_config=None, context_hash=None, dismissed_hash=None, *, output_language,
+):
     cache_payload = {
         "prompt_version": PURCHASE_RECOMMENDATION_PROMPT_VERSION,
         "balance_sheet": prompt_payload,
         "request_config": request_config or {},
         "context_hash": context_hash or "",
         "dismissed_hash": dismissed_hash or "",
+        "output_language": output_language,
     }
     return _stable_json_hash(cache_payload)
 
@@ -145,8 +157,24 @@ def _normalize_purchase_request_config(config=None):
         "service_tier": service_tier,
     }
 
-def _build_purchase_recommendations_unavailable_payload(path, error, request_config=None):
+def _purchase_group_titles(output_language):
+    return PURCHASE_RECOMMENDATION_GROUPS_EN if output_language == "en-US" else PURCHASE_RECOMMENDATION_GROUPS
+
+
+def _purchase_output_language_instruction(output_language):
+    language = "English (en-US)" if output_language == "en-US" else "Simplified Chinese (zh-CN)"
+    return (
+        f"Output language: {language}. Write all user-facing JSON text values, including group titles, item names, "
+        "categories, price notes, reasons, evidence, duplicate checks, and impulse risks, in this language. "
+        "Keep original brand/model names, proper nouns, currencies, amounts, and numbers as needed. "
+        "Do not translate JSON property names, group IDs, or recommendation_mode values. "
+        "Apply dismissals even if the same item, category, or function is described in another language."
+    )
+
+
+def _build_purchase_recommendations_unavailable_payload(path, error, request_config=None, *, output_language=None):
     request_config = _normalize_purchase_request_config(request_config)
+    output_language = output_language or resolve_action_plan_output_language()
     error_text = str(error)
     return {
         "status": "unavailable",
@@ -155,6 +183,7 @@ def _build_purchase_recommendations_unavailable_payload(path, error, request_con
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "text_model": None,
         "request_config": request_config,
+        "output_language": output_language,
         "source": {
             "path": str(path or "Balance Sheet.xlsx"),
             "available": False,
@@ -174,7 +203,7 @@ def _build_purchase_recommendations_unavailable_payload(path, error, request_con
         },
         "recommendation_groups": [
             {"key": key, "title": title, "items": []}
-            for key, title in PURCHASE_RECOMMENDATION_GROUPS
+            for key, title in _purchase_group_titles(output_language)
         ],
         "recommendation_count_requested": request_config["recommendation_count"],
         "recommendation_count_actual": 0,
@@ -539,7 +568,9 @@ def _normalize_purchase_recommendation_groups(raw_groups, recommendation_count=N
         })
     return _trim_purchase_groups_to_total(groups, recommendation_count)
 
-def _build_purchase_recommendation_messages(context_prompt, dismissed_items=None, recommendation_count=None):
+def _build_purchase_recommendation_messages(
+    context_prompt, dismissed_items=None, recommendation_count=None, *, output_language="zh-CN",
+):
     if not isinstance(context_prompt, str):
         context_prompt = (
             "## Balance Sheet Data (JSON)\n\n```json\n"
@@ -566,6 +597,7 @@ def _build_purchase_recommendation_messages(context_prompt, dismissed_items=None
         "如果个人资源、项目资源或历史记录中出现了某个设备/资产，但 Balance Sheet 的 Asset 表未记录，"
         "必须把它视为“Asset 可能缺漏/待核实补录”，而不是新的购买需求。"
         "只输出 JSON，不要 Markdown。"
+        "最终输出语言以用户消息末尾的 Output language 为准，不跟随数据、例子或资料中的其他语言要求。"
     )
     # The context bundle is the bulk of this prompt and is read-only between
     # edits, so it goes first. The instructions that embed the varying count and
@@ -588,13 +620,16 @@ def _build_purchase_recommendation_messages(context_prompt, dismissed_items=None
         f"Generate a total of {total_count} purchase recommendations across exactly three groups: "
         "practical, night_guard, wishlist. Keep all three groups present; distribute the total sensibly based on evidence.\n\n"
         f"Dismissed purchase recommendations JSON:\n{dismissed_json}"
+        f"\n\n{_purchase_output_language_instruction(output_language)}"
     )
     return [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
 
-def _build_purchase_random_recommendation_messages(dismissed_items=None, recommendation_count=None, random_seed=None):
+def _build_purchase_random_recommendation_messages(
+    dismissed_items=None, recommendation_count=None, random_seed=None, *, output_language="zh-CN",
+):
     total_count = _normalize_purchase_group_limit(recommendation_count)
     dismissed_payload = [
         {
@@ -614,6 +649,7 @@ def _build_purchase_random_recommendation_messages(dismissed_items=None, recomme
         "你是一个购物灵感随机探索助手。你的任务是产生用户没有明确排除的随机购物想法，"
         "不要读取、推断或引用用户的财务表格、健康记录、库存、个人计划或历史行为上下文。"
         "只输出 JSON，不要 Markdown。"
+        "最终输出语言以用户消息末尾的 Output language 为准，不跟随排除清单中的用语。"
     )
     user_prompt = (
         f"Generate a total of {total_count} random purchase recommendations across exactly three groups: "
@@ -633,19 +669,23 @@ def _build_purchase_random_recommendation_messages(dismissed_items=None, recomme
         # by a fresh seed each time.
         f"Random seed: {seed}. 按这个种子发散到彼此差异明显的品类，不要总是围绕同一批常见答案。\n\n"
         f"Dismissed purchase recommendations JSON:\n{dismissed_json}"
+        f"\n\n{_purchase_output_language_instruction(output_language)}"
     )
     return [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
 
-def _build_purchase_recommendation_retry_messages(messages, raw_content, requested_count, actual_count):
+def _build_purchase_recommendation_retry_messages(
+    messages, raw_content, requested_count, actual_count, *, output_language,
+):
     retry_prompt = (
         f"The previous response only returned {actual_count} recommendation items, "
         f"but the user requested exactly {requested_count}. "
         f"Return a complete replacement JSON object with exactly {requested_count} total items across "
         "practical, night_guard, and wishlist. Keep all three groups present, do not include markdown, "
         "and do not repeat dismissed, same-name, same-category, or same-function items."
+        f"\n\n{_purchase_output_language_instruction(output_language)}"
     )
     return [
         *messages,
@@ -710,15 +750,14 @@ def _dedupe_purchase_recommendation_groups(groups):
         deduped_groups.append(next_group)
     return deduped_groups
 
-def _merge_purchase_recommendation_groups(*group_sets):
+def _merge_purchase_recommendation_groups(*group_sets, output_language):
     merged = []
-    for key, title in PURCHASE_RECOMMENDATION_GROUPS:
+    for key, title in _purchase_group_titles(output_language):
         next_group = {"key": key, "title": title, "items": []}
         for groups in group_sets:
             for group in groups or []:
                 if group.get("key") != key:
                     continue
-                next_group["title"] = str(group.get("title") or next_group["title"]).strip()
                 next_group["items"].extend(copy.deepcopy(group.get("items") or []))
                 break
         merged.append(next_group)
@@ -732,6 +771,8 @@ def _generate_purchase_recommendation_groups(
     request_config,
     metadata,
     dismissed_items=None,
+    *,
+    output_language,
 ):
     generation_attempts = 0
     llm_result = {}
@@ -775,6 +816,7 @@ def _generate_purchase_recommendation_groups(
             raw_content,
             requested_count,
             actual_count,
+            output_language=output_language,
         )
 
     return {
@@ -785,18 +827,22 @@ def _generate_purchase_recommendation_groups(
         "actual_count": _count_purchase_recommendation_items(recommendation_groups),
     }
 
-def _build_purchase_recommendations_payload(force_regenerate=False, request_config=None):
+def _build_purchase_recommendations_payload(force_regenerate=False, request_config=None, *, output_language=None):
     request_config = _normalize_purchase_request_config(request_config)
+    output_language = output_language or resolve_action_plan_output_language()
     path = DataLoader.resolve_data_path("Balance Sheet.xlsx")
     try:
         sheets = DataLoader.load_excel_sheets(path)
     except FileNotFoundError as exc:
-        return _build_purchase_recommendations_unavailable_payload(path, exc, request_config)
+        return _build_purchase_recommendations_unavailable_payload(
+            path, exc, request_config, output_language=output_language,
+        )
     if not sheets:
         return _build_purchase_recommendations_unavailable_payload(
             path,
             "No sheets found in Balance Sheet.xlsx",
             request_config,
+            output_language=output_language,
         )
 
     prompt_payload = DataLoader.build_balance_sheet_prompt_payload_from_sheets(sheets, file_name=path.name)
@@ -809,10 +855,11 @@ def _build_purchase_recommendations_payload(force_regenerate=False, request_conf
         request_config=request_config,
         context_hash=context_metadata["cache_context_hash"],
         dismissed_hash=dismissed_hash,
+        output_language=output_language,
     )
     if not force_regenerate:
         cached = _load_purchase_recommendation_cache(cache_key)
-        if cached:
+        if cached and cached.get("output_language") == output_language:
             filtered_cached = _with_dismissed_purchase_filter(cached)
             if not filtered_cached.get("recommendation_count_underfilled"):
                 return filtered_cached
@@ -825,17 +872,20 @@ def _build_purchase_recommendations_payload(force_regenerate=False, request_conf
         "purchase_context_hash": context_metadata["prompt_hash"],
         "purchase_dismissed_hash": dismissed_hash,
         "purchase_random_seed": random_seed,
+        "purchase_output_language": output_language,
     }
 
     contextual_messages = _build_purchase_recommendation_messages(
         context_prompt,
         dismissed_items=dismissed_items,
         recommendation_count=mode_counts[PURCHASE_RECOMMENDATION_MODE_CONTEXTUAL],
+        output_language=output_language,
     )
     random_messages = _build_purchase_random_recommendation_messages(
         dismissed_items=dismissed_items,
         recommendation_count=mode_counts[PURCHASE_RECOMMENDATION_MODE_RANDOM],
         random_seed=random_seed,
+        output_language=output_language,
     )
     llm_client = LLMClient()
     contextual_generation = _generate_purchase_recommendation_groups(
@@ -846,6 +896,7 @@ def _build_purchase_recommendations_payload(force_regenerate=False, request_conf
         request_config,
         base_metadata,
         dismissed_items=dismissed_items,
+        output_language=output_language,
     )
     random_generation = _generate_purchase_recommendation_groups(
         llm_client,
@@ -855,10 +906,12 @@ def _build_purchase_recommendations_payload(force_regenerate=False, request_conf
         request_config,
         base_metadata,
         dismissed_items=dismissed_items,
+        output_language=output_language,
     )
     recommendation_groups = _merge_purchase_recommendation_groups(
         contextual_generation["groups"],
         random_generation["groups"],
+        output_language=output_language,
     )
     actual_count = _count_purchase_recommendation_items(recommendation_groups)
     recommendation_mix = _build_purchase_recommendation_mix(mode_counts, recommendation_groups)
@@ -872,6 +925,7 @@ def _build_purchase_recommendations_payload(force_regenerate=False, request_conf
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "text_model": contextual_result.get("model") or random_result.get("model"),
         "request_config": request_config,
+        "output_language": output_language,
         "context": context_metadata,
         "recommendation_mix_requested": mode_counts,
         "recommendation_mix": recommendation_mix,
@@ -901,6 +955,7 @@ async def get_balance_sheet_purchase_recommendations(
     provider_route: Optional[str] = None,
     reasoning_effort: Optional[str] = None,
     service_tier: Optional[str] = None,
+    output_language: Optional[PurchaseOutputLanguage] = None,
 ):
     request_config = _normalize_purchase_request_config({
         "recommendation_count": recommendation_count,
@@ -914,10 +969,13 @@ async def get_balance_sheet_purchase_recommendations(
             _build_purchase_recommendations_payload,
             force_regenerate=False,
             request_config=request_config,
+            output_language=output_language,
         )
     except FileNotFoundError as exc:
         path = DataLoader.resolve_data_path("Balance Sheet.xlsx")
-        return _build_purchase_recommendations_unavailable_payload(path, exc, request_config)
+        return _build_purchase_recommendations_unavailable_payload(
+            path, exc, request_config, output_language=output_language,
+        )
     except Exception as exc:
         return JSONResponse(
             status_code=502,
@@ -934,15 +992,19 @@ async def regenerate_balance_sheet_purchase_recommendations(request: Optional[Pu
     if request is not None:
         request_payload = request.model_dump() if hasattr(request, "model_dump") else request.dict()
     request_config = _normalize_purchase_request_config(request_payload)
+    output_language = request.output_language if request is not None else None
     try:
         return await asyncio.to_thread(
             _build_purchase_recommendations_payload,
             force_regenerate=True,
             request_config=request_config,
+            output_language=output_language,
         )
     except FileNotFoundError as exc:
         path = DataLoader.resolve_data_path("Balance Sheet.xlsx")
-        return _build_purchase_recommendations_unavailable_payload(path, exc, request_config)
+        return _build_purchase_recommendations_unavailable_payload(
+            path, exc, request_config, output_language=output_language,
+        )
     except Exception as exc:
         return JSONResponse(
             status_code=502,

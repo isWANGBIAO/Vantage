@@ -534,7 +534,7 @@ function AppShell() {
         <Suspense fallback={null}>
           {(activeTab === 'expense sheet' || shouldRenderBackgroundTabs) ? (
             <div style={{ display: activeTab === 'expense sheet' ? 'block' : 'none' }}>
-              <ExpenseSheet theme={theme} />
+              <ExpenseSheet theme={theme} isVisible={activeTab === 'expense sheet'} />
             </div>
           ) : null}
         </Suspense>
