@@ -279,6 +279,8 @@ function runningFormatter(params, language = 'zh-CN') {
       return `${formatNumber(value, 0)} bpm`;
     }
 
+    if (text.includes('hrc')) return formatBySeriesName(seriesName, value, language);
+
     return formatNumber(value, 2);
   }, language);
 
@@ -668,9 +670,9 @@ export function buildChartOption(chart, theme = 'dark', language = 'zh-CN') {
   }
   const mergedYAxisBase = mergeAxis(source.yAxis, themeTokens, 'value');
   let mergedYAxis = chart?.id === 'sleep-schedule' ? applySleepScheduleAxisFormatting(mergedYAxisBase) : mergedYAxisBase;
-  if (chart?.id === 'breaststroke' && Array.isArray(mergedYAxis)) {
+  if ((chart?.id === 'breaststroke' || chart?.id === 'running') && Array.isArray(mergedYAxis)) {
     mergedYAxis = mergedYAxis.map((axis) => {
-      const isPace = axis.name?.endsWith('(min/100 m)');
+      const isPace = chart?.id === 'breaststroke' && axis.name?.endsWith('(min/100 m)');
       const isHrc = axis.name === 'HRC (m/beat)';
       if (!isPace && !isHrc) return axis;
       return {

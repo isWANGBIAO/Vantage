@@ -109,3 +109,16 @@ test('breaststroke tooltip formats each session with swimming units in both lang
     }).includes('HRC (m/beat): --'));
   }
 });
+
+test('running tooltip labels HRC in m/beat without changing pace or inventing missing values', () => {
+  for (const language of ['zh-CN', 'en-US']) {
+    const { tooltip } = buildChartOption({ id: 'running' }, 'dark', language);
+    const point = (seriesName, value) => ({
+      axisValueLabel: '2026-10-11', seriesName, value: ['2026-10-11', value],
+    });
+    const html = tooltip.formatter([point('配速 Pace (min/km)', 5.5), point('HRC (m/beat)', 1.279)]);
+    assert.match(html, /5:30 \/km/);
+    assert.match(html, /1\.279 m\/beat/);
+    assert.match(tooltip.formatter([point('HRC (m/beat)', null)]), /HRC \(m\/beat\): --/);
+  }
+});

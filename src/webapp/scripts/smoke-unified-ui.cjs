@@ -101,6 +101,55 @@ function syntheticSleepChart(length = 105, year = 2026) {
             { name: 'Wake Time', type: 'line', data: daily.map(([date, value]) => [date, value === null ? null : value + 8]) } ],
     } };
 }
+function syntheticRunningCharts() {
+    const dates = ['2026-01-12', '2026-01-14', '2026-01-16', '2026-01-19', '2026-01-22', '2026-01-25'];
+    const timeChart = (id, title, metrics, summary) => ({
+        id, title, summary, formatter: 'generic',
+        option: {
+            animation: false,
+            xAxis: { type: 'time' },
+            tooltip: { trigger: 'axis' },
+            grid: { top: 72, left: 56, right: 108, bottom: 72, containLabel: true },
+            dataZoom: [{ type: 'inside', start: 0, end: 100 }, { type: 'slider', start: 0, end: 100, bottom: 8 }],
+            yAxis: metrics.slice(0, id === 'running-hrc' ? 1 : metrics.length).map(([name, _color, _values, range], index) => ({
+                type: 'value', name, min: range[0], max: range[1], position: index === 0 ? 'left' : 'right',
+                offset: index > 1 ? 64 : 0, inverse: name.includes('配速'),
+            })),
+            series: metrics.map(([name, color, values], index) => ({
+                name, type: 'line', yAxisIndex: id === 'running-hrc' ? 0 : index,
+                showSymbol: true, symbolSize: 7, connectNulls: false,
+                lineStyle: { color, width: 2.5, type: name.startsWith('Rolling') ? 'dashed' : 'solid' },
+                itemStyle: { color, opacity: 1 },
+                data: dates.map((date, index) => [date, values[index]]),
+            })),
+        },
+    });
+    return [
+        timeChart('running', '跑步配速-心率耦合', [
+            ['配速 Pace (min/km)', '#4F7CFF', [6.1, 5.7, 5.4, 5.9, 5.8, 5.2], [4.5, 6.5]],
+            ['心率 Heart Rate (bpm)', '#F97360', [136, 140, 134, 136, 149, 145], [125, 160]],
+            ['距离 Distance (km)', '#3EA37C', [5.2, 6, 5.8, 7.6, 6.3, 8.4], [4, 10]],
+        ], [
+            { label: '最新配速', value: '5:12 /km' }, { label: '最新距离', value: '8.4 km' },
+            { label: '最新心率', value: '145 bpm' },
+        ]),
+        timeChart('running-form', '跑步技术结构', [
+            ['用时 Duration (min)', '#4F7CFF', [31.7, 34, 31, 44.8, 36.5, 43.7], [28, 49]],
+            ['步频 Cadence (spm)', '#FF9F43', [157, 163, 166, 165, 164, 168], [150, 176]],
+            ['步幅 Stride (m)', '#17A2B8', [1.04, 1.08, 1.11, 1.02, 1.05, 1.15], [0.94, 1.20]],
+        ], [
+            { label: '最近用时', value: '43:42' }, { label: '平均步频', value: '164 spm' },
+            { label: '平均步幅', value: '1.08 m' },
+        ]),
+        timeChart('running-hrc', 'Heart Rate Cost of Running (HRC)', [
+            ['HRC (m/beat)', '#1F7A5A', [1.205, 1.253, 1.382, 1.246, 1.157, 1.326], [1.05, 1.45]],
+            ['Rolling HRC (5)', '#83C5A3', [1.205, 1.229, 1.280, 1.272, 1.249, 1.273]],
+        ], [
+            { label: '最新 HRC', value: '1.326 m/beat' }, { label: '最佳 HRC', value: '1.382 m/beat' },
+            { label: '5次均值', value: '1.273 m/beat' },
+        ]),
+    ];
+}
 const readFixtures = {
     '/api/v1/clothing/state': { workbook_path: '/synthetic/clothing.xlsx', configured_path: '', revision: 'a'.repeat(64), sheet: 'Sheet1',
         records: [{ row: 2, garment: 'Synthetic jacket', brand: 'Example', style_code: 'DEMO-A', category: '外套', size: 'M', component: '外壳',
@@ -129,6 +178,7 @@ const readFixtures = {
     '/api/v1/plots/data': { charts: [
         syntheticSleepChart(),
         chart('balance', 'Synthetic balance chart'),
+        ...syntheticRunningCharts(),
         {
             id: 'breaststroke', title: '蛙泳趋势', summary: [
                 { label: '最近蛙泳距离', value: '500 m' }, { label: '最近蛙泳配速', value: '2:30 /100 m' },
@@ -161,7 +211,10 @@ const readFixtures = {
                     })),
             },
         },
-    ], warnings: [] },
+    ], warnings: [{
+        id: 'synthetic-running-form-warning', title: 'Synthetic running form diagnostic',
+        message: 'Synthetic cue for routing to running form.', affected_chart_ids: ['running-form'],
+    }] },
     '/api/v1/system/logs': { logs: ['INFO Synthetic unified UI smoke is ready'] },
     '/api/v1/system/status': { camera_online: false, show_person_box: false, camera_frame_dark: false },
     '/api/v1/system/statistics': { cpu_usage: 12, memory_used_gb: 1, memory_percent: 25, disk_free_gb: 100 },
@@ -373,6 +426,24 @@ async function waitFor(label, fn, ...args) {
     const text = await evaluate(() => document.body.innerText.slice(0, 2500));
     const imageState = await evaluate(() => [...document.querySelectorAll('img')].map(image => ({ src: image.src, width: image.naturalWidth, complete: image.complete })));
     throw new Error(`Timed out waiting for ${label}\n${text}\nImages: ${JSON.stringify(imageState)}; camera attempts: ${cameraAttempts}`);
+}
+
+function paintedPlotColors(selector, colors, minimum = 80) {
+    const canvas = document.querySelector(selector);
+    if (!canvas) return false;
+    // Ignore the legend and the zoom bar, whose colors could falsely pass the check.
+    const top = Math.round(canvas.height * 0.23);
+    const height = Math.round(canvas.height * 0.54);
+    const pixels = canvas.getContext('2d').getImageData(0, top, canvas.width, height).data;
+    const counts = colors.map(() => 0);
+    for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 220) continue;
+        colors.forEach(([r, g, b], at) => {
+            if (Math.abs(pixels[i] - r) < 3 && Math.abs(pixels[i + 1] - g) < 3
+                && Math.abs(pixels[i + 2] - b) < 3) counts[at] += 1;
+        });
+    }
+    return counts.every(count => count >= minimum);
 }
 
 async function click(selector, text = null) {
@@ -836,6 +907,42 @@ async function exerciseUi() {
     }
     await navigate('plots', '.app-main', 'Synthetic sleep chart');
     await waitFor('production chart rendering', () => [...document.querySelectorAll('.app-main canvas')].some(canvas => canvas.getClientRects().length && canvas.width > 0));
+    await waitFor('one Running card above Breaststroke with active Overview', () => {
+        const running = document.querySelector('#plot-running');
+        const swimming = document.querySelector('#plot-breaststroke');
+        const modes = [...(running?.querySelectorAll('button[aria-pressed]') || [])];
+        return running && swimming
+            && running.closest('section') === swimming.closest('section')
+            && (running.compareDocumentPosition(swimming) & Node.DOCUMENT_POSITION_FOLLOWING)
+            && !document.querySelector('#plot-running-form, #plot-running-hrc')
+            && running.querySelector('h3')?.textContent.trim() === 'Running'
+            && modes.map(button => button.textContent.trim()).join('|') === 'Overview|Running Form|HRC Trend'
+            && modes[0].getAttribute('aria-pressed') === 'true'
+            && ['5:12 /km', '8.4 km', '145 bpm', '1.326 m/beat'].every(value => running.textContent.includes(value));
+    });
+    await waitFor('pace, heart rate, distance and HRC painted in Running Overview', paintedPlotColors,
+        '#plot-running canvas', [[79, 124, 255], [249, 115, 96], [62, 163, 124], [176, 122, 161]]);
+    await click('.app-main button', 'Jump to running-form');
+    await waitFor('running form warning jumps to the grouped view and keeps its summaries', () => {
+        const running = document.getElementById('plot-running');
+        return running?.querySelector('button[aria-pressed="true"]')?.textContent.trim() === 'Running Form'
+            && ['43:42', '164 spm', '1.08 m'].every(value => running.textContent.includes(value));
+    });
+    await waitFor('duration, cadence and stride painted in Running Form', paintedPlotColors,
+        '#plot-running canvas', [[79, 124, 255], [255, 159, 67], [23, 162, 184]]);
+    await click('#plot-running button', 'HRC Trend');
+    await waitFor('grouped HRC Trend keeps raw, best and rolling summaries', () => {
+        const running = document.getElementById('plot-running');
+        return running?.querySelector('button[aria-pressed="true"]')?.textContent.trim() === 'HRC Trend'
+            && ['1.326 m/beat', '1.382 m/beat', '1.273 m/beat'].every(value => running.textContent.includes(value));
+    });
+    await waitFor('raw and rolling HRC painted without a second canvas', paintedPlotColors,
+        '#plot-running canvas', [[31, 122, 90], [131, 197, 163]]);
+    await click('#plot-running button', 'Overview');
+    await waitFor('group returns to its default Running overview', () =>
+        document.querySelector('#plot-running button[aria-pressed="true"]')?.textContent.trim() === 'Overview'
+        && document.querySelectorAll('#plot-running canvas').length === 1);
+    console.log('PASS grouped Running Overview, Running Form and HRC Trend keep their plotted metrics');
     await waitFor('breaststroke chart and units in Training and Behavior', () => {
         const chart = document.getElementById('plot-breaststroke');
         const canvas = chart?.querySelector('canvas');
@@ -847,24 +954,8 @@ async function exerciseUi() {
             && chart.textContent.includes('0.274 m/beat')
             && canvas?.width > 0;
     });
-    await waitFor('distance, pace, heart rate and HRC lines on the plot canvas', () => {
-        const canvas = document.querySelector('#plot-breaststroke canvas');
-        if (!canvas) return false;
-        // Exclude the legend and zoom bar: only count actual marks in the plot.
-        const top = Math.round(canvas.height * 0.23);
-        const height = Math.round(canvas.height * 0.54);
-        const pixels = canvas.getContext('2d').getImageData(0, top, canvas.width, height).data;
-        const lineColors = [[47, 111, 237], [242, 142, 43], [225, 87, 89], [176, 122, 161]];
-        const counts = lineColors.map(() => 0);
-        for (let i = 0; i < pixels.length; i += 4) {
-            if (pixels[i + 3] < 220) continue;
-            lineColors.forEach(([r, g, b], at) => {
-                if (Math.abs(pixels[i] - r) < 3 && Math.abs(pixels[i + 1] - g) < 3
-                    && Math.abs(pixels[i + 2] - b) < 3) counts[at] += 1;
-            });
-        }
-        return counts.every(count => count >= 80);
-    });
+    await waitFor('distance, pace, heart rate and HRC lines on the plot canvas', paintedPlotColors,
+        '#plot-breaststroke canvas', [[47, 111, 237], [242, 142, 43], [225, 87, 89], [176, 122, 161]]);
     console.log('PASS all four breaststroke metrics are painted on the chart');
     await navigate('system-logs', '.app-main', 'Synthetic unified UI smoke is ready');
     await navigate('body-analysis', '.app-main', 'Body Analysis');

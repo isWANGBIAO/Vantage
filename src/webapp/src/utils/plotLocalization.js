@@ -40,6 +40,8 @@ const ENGLISH_TEXT = {
   '把配速、心率与距离放在同一时间轴上，直接观察节奏变化时心肺负荷是否同步变化。':
     'Put pace, heart rate, and distance on one timeline to see whether cardio load moves with pace changes.',
   '跑步技术结构': 'Running Form Structure',
+  '把配速、心率、距离和 HRC 放在同一时间轴上；跑姿和 HRC 的详细趋势可以在上方切换。':
+    'Compare pace, heart rate, distance, and HRC on one timeline. Switch views for detailed running form or HRC trends.',
   '把单次用时、步频、步幅放在一起，更容易看清动作结构是否稳定，而不是只看单一配速。':
     'Combine duration, cadence, and stride length to judge running form stability beyond pace alone.',
   '这里按速度 ÷ 心率计算 HRC，单位是 m/beat。数值越高，表示单位心搏支持的前进效率越高。':

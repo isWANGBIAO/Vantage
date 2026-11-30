@@ -9,6 +9,13 @@ import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
 import { localizePlotChart, localizePlotWarnings } from '../utils/plotLocalization.js';
 import SleepAverageChart from './SleepAverageChart.jsx';
 import { createPlotsUpdater, preservePlotZoom } from '../utils/plotsAutoUpdate.js';
+import { buildRunningOverview } from '../utils/runningChartOverview.js';
+
+const RUNNING_VIEWS = {
+  running: 'overview',
+  'running-form': 'form',
+  'running-hrc': 'hrc',
+};
 
 const SECTION_DEFINITIONS = [
   {
@@ -21,7 +28,7 @@ const SECTION_DEFINITIONS = [
     key: 'performance',
     accent: '#4f7cff',
     leadIds: ['running', 'breaststroke'],
-    supportIds: ['running-form', 'running-hrc', 'hhh-frequency', 'hhh-interval'],
+    supportIds: ['hhh-frequency', 'hhh-interval'],
   },
 ];
 
@@ -122,13 +129,13 @@ function buildSections(charts, t) {
   return sections;
 }
 
-function useChartMountReady() {
+function useChartMountReady(hasChart) {
   const containerRef = useRef(null);
   const [isReady, setIsReady] = useState(false);
 
   useLayoutEffect(() => {
     const node = containerRef.current;
-    if (!node) {
+    if (!hasChart || !node) {
       return undefined;
     }
 
@@ -170,7 +177,7 @@ function useChartMountReady() {
       }
       window.removeEventListener('resize', scheduleUpdate);
     };
-  }, []);
+  }, [hasChart]);
 
   return {
     containerRef,
@@ -178,12 +185,13 @@ function useChartMountReady() {
   };
 }
 
-function UpdatingPlotChart({ option, height }) {
+function UpdatingPlotChart({ option, height, zoomByView, viewId }) {
   const chartRef = useRef(null);
-  const zoomRef = useRef(null);
+  const zoomRef = useRef(zoomByView?.get(viewId) ?? null);
   const events = useMemo(() => ({ datazoom: () => {
     zoomRef.current = chartRef.current?.getEchartsInstance().getOption().dataZoom;
-  } }), []);
+    if (zoomRef.current) zoomByView?.set(viewId, zoomRef.current);
+  } }), [viewId, zoomByView]);
   return <ReactECharts ref={chartRef} option={preservePlotZoom(option, zoomRef.current)}
     notMerge lazyUpdate onEvents={events} style={{ width: '100%', height }} />;
 }
@@ -431,6 +439,10 @@ function ChartInlineWarnings({ warnings, themeTokens, t }) {
 function ChartCard({
   chart,
   chartRef,
+  anchorId = chart?.id,
+  cardTitle = chart?.title,
+  controls = null,
+  zoomByView,
   featured = false,
   accent = '#46a17d',
   hasWarning = false,
@@ -442,12 +454,14 @@ function ChartCard({
 }) {
   const chartHeight = featured ? Math.max(chart?.height || 420, 500) : Math.max(chart?.height || 360, 390);
   const summaries = Array.isArray(chart?.summary) ? chart.summary : [];
-  const { containerRef, isReady } = useChartMountReady();
+  const { containerRef, isReady } = useChartMountReady(!chart?.empty);
+  const option = useMemo(() => isReady && !chart?.empty ? buildChartOption(chart, theme, language) : null,
+    [chart, isReady, theme, language]);
 
   return (
     <article
       ref={chartRef}
-      id={`plot-${chart?.id}`}
+      id={`plot-${anchorId}`}
       style={{
         minWidth: 0,
         display: 'grid',
@@ -512,7 +526,7 @@ function ChartCard({
                   color: themeTokens.cardTitle,
                 }}
               >
-                {chart?.title}
+                {cardTitle}
               </h3>
               {chart?.description ? (
                 <p
@@ -543,6 +557,7 @@ function ChartCard({
           />
         </div>
 
+        {controls}
         {summaries.length ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             {summaries.map((item) => (
@@ -591,9 +606,9 @@ function ChartCard({
         >
           {isReady ? (
             chart?.id === 'sleep-schedule' ? (
-              <SleepAverageChart baseOption={buildChartOption(chart, theme, language)} language={language}
+              <SleepAverageChart baseOption={option} language={language}
                 themeTokens={themeTokens} height={chartHeight} />
-            ) : <UpdatingPlotChart option={buildChartOption(chart, theme, language)} height={chartHeight} />
+            ) : <UpdatingPlotChart key={chart.id} option={option} height={chartHeight} zoomByView={zoomByView} viewId={chart.id} />
           ) : (
             <div
               style={{
@@ -609,7 +624,33 @@ function ChartCard({
   );
 }
 
-function SectionBlock({ section, chartRefs, warningCharts, warningMap, theme, themeTokens, t }) {
+function RunningViews({ charts, active, onSelect, accent, themeTokens, t }) {
+  if (charts.length < 2) return null;
+  return (
+    <div role="group" aria-label={t('plots.running.views')} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      {charts.map(({ id }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={id === active}
+          onClick={() => onSelect(id)}
+          style={{
+            padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700,
+            background: id === active ? `${accent}1f` : themeTokens.navChipBackground,
+            color: id === active ? themeTokens.cardTitle : themeTokens.navChipText,
+            border: `1px solid ${id === active ? accent : themeTokens.navChipBorder}`,
+            boxShadow: 'none',
+          }}
+        >
+          {t(`plots.running.${RUNNING_VIEWS[id]}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SectionBlock({ section, chartRefs, warningCharts, warningMap, runningCharts, runningView,
+  setRunningView, runningZoom, theme, themeTokens, t }) {
   return (
     <section style={{ display: 'grid', gap: 20 }}>
       <div
@@ -645,10 +686,19 @@ function SectionBlock({ section, chartRefs, warningCharts, warningMap, theme, th
             gridTemplateColumns: 'minmax(0, 1fr)',
           }}
         >
-          {section.leadCharts.map((chart) => (
-            <ChartCard
+          {section.leadCharts.map((chart) => {
+            const grouped = chart.id === 'running';
+            const displayed = grouped
+              ? runningCharts.find((candidate) => candidate.id === runningView) || runningCharts[0]
+              : chart;
+            return <ChartCard
               key={chart.id}
-              chart={chart}
+              chart={displayed}
+              anchorId={chart.id}
+              cardTitle={chart.title}
+              controls={grouped ? <RunningViews charts={runningCharts} active={displayed.id} onSelect={setRunningView}
+                accent={section.accent} themeTokens={themeTokens} t={t} /> : null}
+              zoomByView={grouped ? runningZoom : undefined}
               chartRef={(node) => {
                 if (node) {
                   chartRefs.current.set(chart.id, node);
@@ -659,13 +709,13 @@ function SectionBlock({ section, chartRefs, warningCharts, warningMap, theme, th
               featured
               accent={section.accent}
               hasWarning={warningCharts.has(chart.id)}
-              chartWarnings={warningMap.get(chart.id) || []}
+              chartWarnings={warningMap.get(displayed.id) || []}
               theme={theme}
               themeTokens={themeTokens}
               t={t}
               language={section.language}
-            />
-          ))}
+            />;
+          })}
         </div>
       ) : null}
 
@@ -711,6 +761,8 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [generatedAt, setGeneratedAt] = useState(null);
+  const [runningView, setRunningView] = useState('running');
+  const [runningZoom] = useState(() => new Map());
   const chartRefs = useRef(new Map());
   const updaterRef = useRef(null);
   const isVisibleRef = useRef(isVisible);
@@ -761,15 +813,29 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
   }, [isVisible]);
 
   const localizedCharts = useMemo(
-    () => charts.map((chart) => localizePlotChart(chart, effectiveLanguage)),
+    () => {
+      const hrc = charts.find((chart) => chart.id === 'running-hrc');
+      const form = charts.find((chart) => chart.id === 'running-form');
+      return charts.map((chart) => localizePlotChart(
+        chart.id === 'running' ? buildRunningOverview(chart, hrc, form) : chart, effectiveLanguage,
+      ));
+    },
     [charts, effectiveLanguage],
   );
   const localizedWarnings = useMemo(
     () => localizePlotWarnings(warnings, effectiveLanguage),
     [warnings, effectiveLanguage],
   );
-  const visibleCharts = useMemo(() => localizedCharts.filter((chart) => chart.id !== 'balance'), [localizedCharts]);
-  const visibleChartIds = useMemo(() => new Set(visibleCharts.map((chart) => chart.id)), [visibleCharts]);
+  const runningCharts = useMemo(() => Object.keys(RUNNING_VIEWS)
+    .map((id) => localizedCharts.find((chart) => chart.id === id)).filter(Boolean), [localizedCharts]);
+  const visibleCharts = useMemo(() => {
+    const otherCharts = localizedCharts.filter((chart) => chart.id !== 'balance')
+      .filter((chart) => !Object.hasOwn(RUNNING_VIEWS, chart.id));
+    return runningCharts.length ? [{ id: 'running', title: t('plots.running.title') }, ...otherCharts] : otherCharts;
+  }, [localizedCharts, runningCharts, t]);
+  const visibleChartIds = useMemo(() => new Set(
+    [...visibleCharts, ...runningCharts].map((chart) => chart.id),
+  ), [visibleCharts, runningCharts]);
   const sections = useMemo(
     () => buildSections(visibleCharts, t).map((section) => ({ ...section, language: effectiveLanguage })),
     [effectiveLanguage, t, visibleCharts],
@@ -778,7 +844,10 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
   const warningCharts = useMemo(() => {
     const ids = new Set();
     localizedWarnings.forEach((warning) => {
-      getWarningCharts(warning).forEach((chartId) => ids.add(chartId));
+      getWarningCharts(warning).forEach((chartId) => {
+        ids.add(chartId);
+        if (Object.hasOwn(RUNNING_VIEWS, chartId)) ids.add('running');
+      });
     });
     return ids;
   }, [localizedWarnings]);
@@ -812,7 +881,9 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
   const generatedText = formatGeneratedAt(generatedAt, effectiveLanguage, t);
 
   const scrollToChart = useCallback((chartId) => {
-    const node = chartRefs.current.get(chartId);
+    const grouped = Object.hasOwn(RUNNING_VIEWS, chartId);
+    if (grouped) setRunningView(chartId);
+    const node = chartRefs.current.get(grouped ? 'running' : chartId);
     if (!node) {
       return;
     }
@@ -1034,6 +1105,10 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                 chartRefs={chartRefs}
                 warningCharts={warningCharts}
                 warningMap={warningMap}
+                runningCharts={runningCharts}
+                runningView={runningView}
+                setRunningView={setRunningView}
+                runningZoom={runningZoom}
                 theme={theme}
                 themeTokens={themeTokens}
                 t={t}
