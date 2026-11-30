@@ -43,7 +43,7 @@ let diagnosticsAvailable = true;
 const settings = {
     display_language: 'en-US', theme: 'dark', theme_mode: 'dark',
     launch_at_login: false, action_plan_auto_generate: false,
-    action_plan_check_interval_minutes: 0,
+    action_plan_check_interval_minutes: 0, sleep_chart_mode: 'segments',
 };
 let onboardingCompleted = false;
 const recoveryCase = process.env.VANTAGE_UI_RECOVERY_CASE || 'all';
@@ -78,6 +78,10 @@ let faceProgressDrops = 0;
 let faceProgressDropsObserved = 0;
 let sleepPreferenceReadFails = false;
 let sleepPreferenceSaveFails = false;
+let holdNextSleepPreferenceRead = false;
+let holdNextSleepPreferenceSave = false;
+let releaseSleepPreferenceRead = null;
+let releaseSleepPreferenceSave = null;
 let clothingWriteConflicts = false;
 let plotsRevision = 1;
 let plotsReadFails = false;
@@ -313,12 +317,22 @@ async function serveFixture(req, res) {
     if (req.method === 'GET' && pathname === '/api/v1/settings') {
         if (sleepPreferenceReadFails) { res.writeHead(503).end(JSON.stringify({ error: 'Synthetic preference read failed' })); return; }
         result = settingsState();
+        if (holdNextSleepPreferenceRead) {
+            holdNextSleepPreferenceRead = false;
+            // Return the old read snapshot even if a newer preference is saved
+            // while the earlier response is still in flight.
+            await new Promise(resolve => { releaseSleepPreferenceRead = resolve; });
+        }
     }
     else if (req.method === 'GET' && pathname === '/api/v1/settings/display-language') result = { display_language: settings.display_language };
     else if (req.method === 'GET' && pathname === '/api/v1/onboarding') result = onboardingState();
     else if (req.method === 'PUT' && pathname === '/api/v1/settings') {
         if (sleepPreferenceSaveFails && payload.sleep_chart_mode) {
             res.writeHead(503).end(JSON.stringify({ error: 'Synthetic preference save failed' })); return;
+        }
+        if (holdNextSleepPreferenceSave && payload.sleep_chart_mode) {
+            holdNextSleepPreferenceSave = false;
+            await new Promise(resolve => { releaseSleepPreferenceSave = resolve; });
         }
         Object.assign(settings, payload);
         if (payload.provider_config) providerConfig = payload.provider_config;
@@ -500,7 +514,10 @@ async function createWindow() {
             && details.message.startsWith('Failed to load resource:');
         const expectedPlotFailure = plotsReadFails && details.sourceId.includes('/api/v1/plots/data')
             && details.message.startsWith('Failed to load resource:');
-        if (!shuttingDown && details.level === 'error' && !details.message.startsWith('Failed to load model list:') && !expectedCameraFailure && !expectedPlotFailure) {
+        const expectedSleepPreferenceFailure = (sleepPreferenceReadFails || sleepPreferenceSaveFails)
+            && details.sourceId.endsWith('/api/v1/settings') && details.message.startsWith('Failed to load resource:');
+        if (!shuttingDown && details.level === 'error' && !details.message.startsWith('Failed to load model list:')
+            && !expectedCameraFailure && !expectedPlotFailure && !expectedSleepPreferenceFailure) {
             errors.push(`${details.message} (${details.sourceId}:${details.lineNumber})`);
         }
     });
@@ -1288,7 +1305,7 @@ async function exerciseUi() {
     console.log('PASS font choice persists; actual Windows Chinese heading/body use Microsoft YaHei under English and Chinese document languages');
     if (runsRecoveryCase('sleep-modes')) {
         await navigate('plots', '.app-main', 'Synthetic sleep chart');
-        await waitFor('loaded sleep preference', () => document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+        await waitFor('loaded sleep preference', () => document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         assert.equal(await evaluate(() => document.querySelector('.sleep-average-chart')?.dataset.mode), 'segments');
         const manualRefreshes = calls.filter(call => call.method === 'POST' && call.pathname === '/api/v1/plots/refresh').length;
         plotsRevision++;
@@ -1336,7 +1353,7 @@ async function exerciseUi() {
         for (const mode of ['total', 'monthly', 'rolling', 'segments']) {
             await click(`button[data-sleep-mode="${mode}"]`);
             await waitFor(`saved sleep mode ${mode}`, mode => document.querySelector('.sleep-average-chart')?.dataset.mode === mode
-                && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4, mode);
+                && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved', mode);
             assert.equal(settings.sleep_chart_mode, mode);
             const saved = calls.filter(call => call.method === 'PUT' && call.pathname === '/api/v1/settings').at(-1);
             assert.deepEqual(saved.payload, { sleep_chart_mode: mode }, 'Mode saves must be partial canonical writes.');
@@ -1348,18 +1365,38 @@ async function exerciseUi() {
         }
         sleepPreferenceSaveFails = true;
         await click('button[data-sleep-mode="rolling"]');
-        await waitFor('failed sleep preference restored', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'segments'
-            && document.querySelector('.sleep-average-status')?.textContent.includes('保存失败'));
+        await waitFor('failed sleep preference keeps current graph and an enabled retry', () => {
+            const chart = document.querySelector('.sleep-average-chart');
+            return chart?.dataset.mode === 'rolling' && chart.dataset.preferenceState === 'unsaved'
+                && chart.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4
+                && chart.querySelector('[data-sleep-preference-action="save"]:not(:disabled)');
+        });
         assert.equal(settings.sleep_chart_mode, 'segments');
         sleepPreferenceSaveFails = false;
-        await click('button[data-sleep-mode="rolling"]');
+        await click('[data-sleep-preference-action="save"]');
         await waitFor('recovered sleep preference saved', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'rolling'
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
+        assert.equal(settings.sleep_chart_mode, 'rolling');
+
+        holdNextSleepPreferenceSave = true;
+        await click('button[data-sleep-mode="monthly"]');
+        await waitForFixture('held sleep mode write', () => releaseSleepPreferenceSave);
+        await waitFor('mean line renders while its save is pending', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'monthly'
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saving'
             && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+        assert.equal(settings.sleep_chart_mode, 'rolling');
+        await click('button[data-sleep-mode="total"]');
+        await waitFor('newer choice renders before older save settles', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'total');
+        releaseSleepPreferenceSave();
+        releaseSleepPreferenceSave = null;
+        await waitFor('latest sleep preference wins after the older write resumes', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'total'
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
+        assert.equal(settings.sleep_chart_mode, 'total');
         await closeWindow(); await createWindow();
         await waitFor('workspace restored after sleep preference save', () => document.querySelectorAll('.app-nav a').length === 9);
         await navigate('plots', '.app-main', 'Synthetic sleep chart');
-        await waitFor('sleep preference survives new window', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'rolling'
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+        await waitFor('sleep preference survives new window', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'total'
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         await window.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
         await delay(350);
         await waitFor('sleep controls fit narrow window', () => {
@@ -1367,24 +1404,53 @@ async function exerciseUi() {
             return controls && controls.getBoundingClientRect().width < 320 && controls.scrollWidth <= controls.clientWidth + 1;
         });
         await window.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
-        await navigate('system-logs', '.app-main', 'Synthetic unified UI smoke is ready');
+        await closeWindow(); await createWindow();
+        await waitFor('workspace ready before injecting settings failure', () => document.querySelectorAll('.app-nav a').length === 9);
         sleepPreferenceReadFails = true;
         await navigate('plots', '.app-main', 'Synthetic sleep chart');
-        await waitFor('sleep preference read failure is visible', () => document.querySelector('.sleep-average-status')?.textContent.includes('读取失败'));
-        assert.equal(await evaluate(() => document.querySelectorAll('.sleep-average-modes button:disabled').length), 4);
+        await waitFor('sleep preference read failure does not disable the four modes', () => {
+            const chart = document.querySelector('.sleep-average-chart');
+            return chart?.dataset.preferenceState === 'unsaved'
+                && chart.querySelector('[data-sleep-preference-action="load"]:not(:disabled)')
+                && chart.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4;
+        });
+        holdNextSleepPreferenceRead = true;
         sleepPreferenceReadFails = false;
-        await click('.sleep-average-status button');
-        await waitFor('sleep preference read retry recovers saved choice', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'rolling'
+        await click('[data-sleep-preference-action="load"]');
+        await waitForFixture('held preference read to exercise the real deadline', () => releaseSleepPreferenceRead);
+        const preferenceDeadlineStarted = Date.now();
+        await waitFor('sleep preference read reaches its deadline without disabling the chart', () => {
+            const chart = document.querySelector('.sleep-average-chart');
+            return chart?.dataset.preferenceState === 'unsaved'
+                && chart.querySelector('[data-sleep-preference-action="load"]:not(:disabled)')
+                && chart.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4;
+        });
+        assert.ok(Date.now() - preferenceDeadlineStarted >= 3500, 'An unanswered read should settle at the real timeout, not fail immediately.');
+        releaseSleepPreferenceRead();
+        releaseSleepPreferenceRead = null;
+        holdNextSleepPreferenceRead = true;
+        await click('[data-sleep-preference-action="load"]');
+        await waitForFixture('held preference read retry', () => releaseSleepPreferenceRead);
+        await waitFor('sleep modes stay usable while preference read is pending', () => document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'loading'
             && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
-        console.log('PASS four sleep overlays, canonical persistence, reopen, narrow layout and failed read/save recovery');
+        await click('button[data-sleep-mode="rolling"]');
+        await waitFor('sleep mode saves without waiting for the earlier read', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'rolling'
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
+        assert.equal(settings.sleep_chart_mode, 'rolling');
+        releaseSleepPreferenceRead();
+        releaseSleepPreferenceRead = null;
+        await delay(200);
+        assert.equal(await evaluate(() => document.querySelector('.sleep-average-chart')?.dataset.mode), 'rolling',
+            'An older preference read must never roll back a newer mode.');
+        console.log('PASS responsive sleep overlays, canonical persistence, reopen, read deadline, delayed/failed writes, and stale response protection');
         readFixtures['/api/v1/plots/data'].charts[0] = syntheticSleepChart(2557, 2020);
         await click('.app-main button', '刷新图表');
         await waitFor('source refresh recomputes grouping from the restored percentage window', () => document.querySelector('.sleep-average-chart')?.dataset.granularity === 'year'
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         await click('button[data-sleep-mode="segments"]');
         await waitFor('annual adaptive average', () => document.querySelector('.sleep-average-chart')?.dataset.granularity === 'year'
             && document.querySelector('.sleep-average-granularity')?.textContent.includes('按年统计')
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         const beforeAdaptiveZoom = calls.filter(call => call.method === 'PUT' && call.pathname === '/api/v1/settings').length;
         const zoomUntil = async (expected, deltaY) => {
             // ECharts may scale each wheel tick by only 1.1. Expanding a weekly
@@ -1415,12 +1481,12 @@ async function exerciseUi() {
         await click('button[data-sleep-mode="monthly"]');
         await waitFor('mean-line mode keeps weekly grouping', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'monthly'
             && document.querySelector('.sleep-average-chart')?.dataset.granularity === 'week'
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         assert.ok(Math.abs(await evaluate(() => Number(document.querySelector('.sleep-average-chart').dataset.zoomStart)) - weeklyZoom) < 0.01);
         await click('button[data-sleep-mode="segments"]');
         await waitFor('weekly segments restored', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'segments'
             && document.querySelector('.sleep-average-chart')?.dataset.granularity === 'week'
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         await zoomUntil('year', 160);
         await waitFor('zooming out restores annual groups', () => document.querySelector('.sleep-average-granularity')?.textContent.includes('按年统计'));
         assert.equal(calls.filter(call => call.method === 'PUT' && call.pathname === '/api/v1/settings').length, beforeAdaptiveZoom + 2,
@@ -1429,12 +1495,12 @@ async function exerciseUi() {
         await click('button[data-sleep-mode="monthly"]');
         await waitFor('mean-line mode keeps annual grouping', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'monthly'
             && document.querySelector('.sleep-average-chart')?.dataset.granularity === 'year'
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         assert.ok(Math.abs(await evaluate(() => Number(document.querySelector('.sleep-average-chart').dataset.zoomStart)) - adaptiveZoom) < 0.01);
         await click('button[data-sleep-mode="rolling"]');
         await waitFor('fixed rolling mode does not show adaptive period label', () => document.querySelector('.sleep-average-chart')?.dataset.mode === 'rolling'
             && !document.querySelector('.sleep-average-granularity')
-            && document.querySelectorAll('.sleep-average-modes button:not(:disabled)').length === 4);
+            && document.querySelector('.sleep-average-chart')?.dataset.preferenceState === 'saved');
         await checkErrors();
         console.log('PASS native zoom adapts year/quarter/month/week groups, preserves weekly view across modes and never persists derived grouping');
     }
@@ -1449,6 +1515,8 @@ async function finish(code) {
         window.destroy();
     }
     window = null;
+    releaseSleepPreferenceRead?.();
+    releaseSleepPreferenceSave?.();
     if (server) {
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
