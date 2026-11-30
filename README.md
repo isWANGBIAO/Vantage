@@ -128,13 +128,13 @@ GitHub Releases are automated for version tags. Keep
 tag:
 
 ```powershell
-git tag -a v1.0.107 -m "Vantage 1.0.107"
-git push origin v1.0.107
+git tag -a v1.0.118 -m "Vantage 1.0.118"
+git push origin v1.0.118
 ```
 
 The `Release` workflow builds the Windows installer, generates `SHA256SUMS.txt`,
 and publishes the assets to the matching GitHub Release. The tag must match the
-frontend package version, for example `v1.0.107` for package version `1.0.107`.
+frontend package version, for example `v1.0.118` for package version `1.0.118`.
 
 Apple Silicon macOS full build, install, and launch:
 
