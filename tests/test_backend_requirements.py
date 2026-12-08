@@ -14,7 +14,7 @@ EXPECTED_SHARED_CORE_LINES = {
     "SciencePlots==2.2.2",
     "chinese-calendar==1.12.1",
     "cv2-enumerate-cameras==1.4.0",
-    "fastapi==0.163.0",
+    "fastapi==0.165.1",
     "matplotlib==3.11.2",
     "mcp==2.3.0",
     "mss==10.2.0",
@@ -26,13 +26,13 @@ EXPECTED_SHARED_CORE_LINES = {
     "piexif==1.1.3",
     "pillow==10.4.0",
     "psutil==6.1.1",
-    "pydantic==2.14.3",
-    "pydantic_core==2.50.4",
+    "pydantic==2.14.4",
+    "pydantic_core==2.50.5",
     "python-dotenv==1.2.4",
-    "python-multipart==0.0.33",
+    "python-multipart==0.0.34",
     "requests==2.34.2",
     "tqdm==4.70.1",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     'winsdk==1.0.0b10; sys_platform == "win32"',
     "zhdate==0.1",
 }
@@ -325,8 +325,8 @@ def test_ci_and_release_use_only_python311_and_one_numpy_pin():
 
 def test_development_requirements_pin_compatible_pydantic_pair():
     expected = {
-        "pydantic==2.14.3",
-        "pydantic_core==2.50.4",
+        "pydantic==2.14.4",
+        "pydantic_core==2.50.5",
     }
     actual = [
         line.strip()
