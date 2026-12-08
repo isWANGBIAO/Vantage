@@ -161,7 +161,7 @@ class SleepScheduleDashboardTests(unittest.TestCase):
             chart = plot_dashboard._build_balance_dashboard_chart()
 
         self.assertEqual(chart["summary"][0]["value"], "¥58,823")
-        self.assertEqual(chart["summary"][1]["value"], "¥200/天")
+        self.assertEqual(chart["summary"][1]["value"], "2026-04 · ¥6,000.00")
 
         cash_series = next(item for item in chart["option"]["series"] if item["name"] == "现金及现金等价物+股票")
         forecast_series = next(item for item in chart["option"]["series"] if item["name"] == "预测期末现金+股票")

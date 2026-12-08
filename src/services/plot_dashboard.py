@@ -44,6 +44,7 @@ TIME_SOURCE_CHART_IDS = [
     'breaststroke',
 ]
 BREASTSTROKE_TITLE = '蛙泳趋势'
+BALANCE_DESCRIPTION = '资产按原记录日期画线；月消费按记账月份连成折线，使用右轴。本月仅计已记录金额，缺失不补零。'
 BREASTSTROKE_DESCRIPTION = '按场次查看蛙泳距离、每 100 米配速、心率与 HRC（游速 ÷ 心率）。缺失指标留空。'
 RUNNING_WARNING_CONFIG = {
     'running': {
@@ -1207,10 +1208,8 @@ def _build_balance_dashboard_chart():
         raise PlotDataUnavailable('资产数据为空')
 
     dates = balance_df['日期'].tolist()
-    daily_col = plot_module._find_balance_column(balance_df, ['日均消费', '日均支出', '日均开销', '日均成本'])
-    spend_col = plot_module._find_balance_column(balance_df, ['实际消费', '期间支出', '预测/实际支出'])
-    if daily_col is None:
-        raise PlotDataUnavailable('未找到日均消费字段')
+    today = pd.Timestamp.today().normalize()
+    monthly = plot_module.build_monthly_balance_spending(balance_df, as_of=today.date())
     balance_col = plot_module._find_balance_column(
         balance_df,
         ['现金及现金等价物+股票', '实际/预测期末现金+股票', '现金及现金等价物'],
@@ -1237,11 +1236,10 @@ def _build_balance_dashboard_chart():
         {'name': '银行卡资产', 'type': 'line', 'showSymbol': False, 'data': _series_points(dates, balance_df['银行卡资产'].to_numpy(dtype=float), 0)},
         {'name': '微信资产', 'type': 'line', 'showSymbol': False, 'data': _series_points(dates, balance_df['微信资产'].to_numpy(dtype=float), 0)},
         {'name': '股票资产', 'type': 'line', 'showSymbol': False, 'data': _series_points(dates, balance_df['股票资产'].to_numpy(dtype=float), 0)},
-        {'name': '日均消费', 'type': 'line', 'showSymbol': False, 'smooth': True, 'yAxisIndex': 1, 'data': _series_points(dates, pd.to_numeric(balance_df[daily_col], errors='coerce').to_numpy(dtype=float), 0)},
+        {'id': 'monthly-spending', 'name': '月消费', 'type': 'line', 'yAxisIndex': 1,
+         'smooth': False, 'connectNulls': False, 'showSymbol': True, 'symbolSize': 4,
+         'data': _series_points(monthly['日期'], monthly['月消费'], 2)},
     ]
-    if spend_col is not None:
-        series.append({'name': '实际消费', 'type': 'line', 'showSymbol': False, 'smooth': True,
-                       'data': _series_points(dates, pd.to_numeric(balance_df[spend_col], errors='coerce').to_numpy(dtype=float), 0)})
 
     if not forecast_series_df.empty and len(forecast_series_df) > 1:
         series.append(
@@ -1283,26 +1281,28 @@ def _build_balance_dashboard_chart():
         'grid': {'top': 72, 'left': 56, 'right': 56, 'bottom': 72, 'containLabel': True},
         'xAxis': {'type': 'time'},
         'yAxis': [
-            {'type': 'value', 'name': '资产 / 消费 (元)'},
-            {'type': 'value', 'name': '日均消费 (元/天)', 'position': 'right'},
+            {'type': 'value', 'name': '资产 (元)'},
+            {'type': 'value', 'name': '月消费 (元)', 'position': 'right', 'splitLine': {'show': False}},
         ],
         'series': series,
     }
 
     latest_row = balance_df.iloc[-1]
-    latest_daily = plot_module._row_number(latest_row, daily_col)
-    latest_spend = plot_module._row_number(latest_row, spend_col)
+    latest_month = pd.Timestamp(latest_row['日期']).to_period('M')
+    latest_spend = None
+    if not monthly.empty and pd.Timestamp(monthly.iloc[-1]['日期']).to_period('M') == latest_month:
+        latest_spend = _to_chart_number(monthly.iloc[-1]['月消费'], 2)
     return _build_chart(
         'balance',
         '资产与消费',
-        '把总资产、分账户资产和实际消费、日均消费放进同一张可筛选图，而不是只看一张静态资金曲线。',
+        BALANCE_DESCRIPTION,
         option,
         formatter='currency',
         height=430,
         summary=[
             {'label': '最新总资产', 'value': f"¥{int(round(float(latest_row[balance_col]))):,}"},
-            {'label': '最新日均消费', 'value': f"¥{int(round(latest_daily)):,}/天" if latest_daily is not None else '—'},
-            {'label': '最新实际消费', 'value': f"¥{int(round(latest_spend)):,}" if latest_spend is not None else '—'},
+            {'label': '本月已记录消费' if latest_month == today.to_period('M') else '最新月消费',
+             'value': f'{latest_month} · ¥{latest_spend:,.2f}' if latest_spend is not None else f'{latest_month} · —'},
         ],
     )
 
@@ -1804,7 +1804,7 @@ def build_plot_dashboard_data():
         _safe_chart(
             'balance',
             '资产与消费',
-            '把总资产、分账户资产和实际消费、日均消费放进同一张可筛选图，而不是只看一张静态资金曲线。',
+            BALANCE_DESCRIPTION,
             _build_balance_dashboard_chart,
             formatter='currency',
             height=430,
