@@ -426,6 +426,23 @@ def _coerce_model_capabilities(payload):
     }
 
 
+def _coerce_model_token_limits(payload):
+    raw = payload.get("model_token_limits") if isinstance(payload, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    result = {}
+    for model, limits in raw.items():
+        if not isinstance(model, str) or not model.strip() or not isinstance(limits, dict):
+            continue
+        valid = {
+            key: value for key in ("max_input_tokens", "context_window_tokens")
+            if type(value := limits.get(key)) is int and value > 0
+        }
+        if valid:
+            result[model.strip()] = valid
+    return result
+
+
 def _sanitize_provider_entry(route: str, entry: dict | None) -> dict:
     raw_model = _coerce_optional_str(entry, "model") or ""
     model = "" if _contains_removed_provider(raw_model) else raw_model
@@ -452,6 +469,9 @@ def _sanitize_provider_entry(route: str, entry: dict | None) -> dict:
     capabilities = _coerce_model_capabilities(entry)
     if capabilities is not None:
         sanitized["model_capabilities"] = capabilities
+    limits = _coerce_model_token_limits(entry)
+    if limits is not None:
+        sanitized["model_token_limits"] = limits
     return sanitized
 
 
@@ -654,6 +674,9 @@ def _build_complete_provider(route: str | None, provider: dict | None) -> dict |
     capabilities = _coerce_model_capabilities(provider)
     if capabilities is not None:
         complete_provider["model_capabilities"] = capabilities
+    limits = _coerce_model_token_limits(provider)
+    if limits is not None:
+        complete_provider["model_token_limits"] = limits
     return complete_provider
 
 

@@ -365,7 +365,10 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
       if (key === 'model') {
         nextProvider.models = normalizeProviderModels(nextProvider);
       }
-      if (key === 'base_url' || key === 'api_key') nextProvider.model_capabilities = {};
+      if (key === 'base_url' || key === 'api_key') {
+        nextProvider.model_capabilities = {};
+        nextProvider.model_token_limits = {};
+      }
       return {
         ...providerConfig,
         providers: {
@@ -520,6 +523,7 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
               model: nextSelection.model,
               models: nextSelection.models,
               model_capabilities: payload?.model_capabilities || {},
+              model_token_limits: payload?.model_token_limits || {},
               last_refreshed_at: new Date().toISOString(),
             }),
           },

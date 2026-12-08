@@ -152,6 +152,15 @@ def _provider_entry_schema() -> dict[str, Any]:
                 "type": "object", "description": "Discovered supported parameters by model; null means unknown, [] means none.",
                 "additionalProperties": {"type": ["array", "null"], "items": {"type": "string"}},
             },
+            "model_token_limits": {
+                "type": "object", "description": "Advertised token limits keyed by exact model ID on this provider.",
+                "additionalProperties": {
+                    "type": "object", "additionalProperties": False, "properties": {
+                        "max_input_tokens": _integer("Input-only limit, excluding the reply.", minimum=1),
+                        "context_window_tokens": _integer("Total input and output context window.", minimum=1),
+                    },
+                },
+            },
         },
     }
 
@@ -387,15 +396,6 @@ OPERATIONS: tuple[Operation, ...] = (
         output_kind="json",
     ),
     Operation(
-        name="system.detection.toggle",
-        description="Toggle the camera person-box overlay in the running Vantage backend.",
-        method="POST",
-        path="/api/v1/camera/detection/toggle",
-        input_schema=_EMPTY,
-        output_kind="json",
-        mutation=True,
-        side_effect=True,
-    Operation(
         name="system.activity_timeline.read",
         description="Read completed diary ranges, explicit diary moments, and filename-based presence for a local date.",
         method="GET",
@@ -407,6 +407,15 @@ OPERATIONS: tuple[Operation, ...] = (
         output_kind="json",
         sensitive=True,
     ),
+    Operation(
+        name="system.detection.toggle",
+        description="Toggle the camera person-box overlay in the running Vantage backend.",
+        method="POST",
+        path="/api/v1/camera/detection/toggle",
+        input_schema=_EMPTY,
+        output_kind="json",
+        mutation=True,
+        side_effect=True,
         sensitive=True,
     ),
     Operation(

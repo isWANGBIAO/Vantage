@@ -66,6 +66,31 @@ def _drop_active_cache_fields(value):
     return value
 
 
+def _positive_token_counts(mapping, keys):
+    return [
+        value for key in keys
+        if type(value := mapping.get(key)) is int and value > 0
+    ]
+
+
+def _advertised_token_limits(model_info):
+    """Extract only explicit limits, never infer a capacity from the model name."""
+    inputs, contexts = [], []
+    for fields in (model_info, model_info.get("metadata"), model_info.get("top_provider")):
+        if not isinstance(fields, dict):
+            continue
+        inputs.extend(_positive_token_counts(fields, ("max_input_tokens", "input_token_limit")))
+        contexts.extend(_positive_token_counts(fields, (
+            "context_window", "context_window_tokens", "context_length", "max_model_len",
+        )))
+    limits = {}
+    if inputs:
+        limits["max_input_tokens"] = min(inputs)
+    if contexts:
+        limits["context_window_tokens"] = min(contexts)
+    return limits
+
+
 class StreamIncompleteError(RuntimeError):
     """Raised when an SSE model stream ends without a trustworthy terminal event."""
 
@@ -106,8 +131,30 @@ class LLMClient:
         )
         resolved["source"] = "provider_chain" if known_contexts else resolved["source"]
         resolved["candidate_routes"] = [provider.get("route") for provider in candidates]
-        resolved["candidate_models"] = [provider.get("model") for provider in candidates]
+        resolved["candidate_models"] = [
+            (provider.get("models") or [provider.get("model")])[0] for provider in candidates
+        ]
         return resolved
+
+    def get_prompt_warning_limit(self, *, model, provider_route):
+        """Per-request warning only: lookup must not run discovery or consult a backup."""
+        provider = self._find_provider(provider_route)
+        if not provider or not model:
+            return None
+        declared = provider.get("model_token_limits", {}).get(model, {})
+        limits = _positive_token_counts(declared, ("max_input_tokens",))
+        windows = _positive_token_counts(provider, ("context_window_tokens",))
+        windows += _positive_token_counts(declared, ("context_window_tokens",))
+        if windows:
+            # Context includes the reply. Only reserve what the actual request
+            # asks for; an advertised maximum output size isn't a reservation.
+            profile = self._model_parameter_profile(model)
+            payload = self._apply_model_profile_payload(
+                self.model_parameter_config.get("sampling_defaults", {}), profile,
+            )
+            reserves = _positive_token_counts(payload, ("max_completion_tokens", "max_tokens"))
+            limits.append(max(1, min(windows) - max(reserves, default=0)))
+        return min(limits) if limits else None
 
     def _provider_from_env(
         self,
@@ -441,11 +488,7 @@ class LLMClient:
                 merged[key] = copy.deepcopy(value)
         return merged
 
-    def _apply_provider_payload_overrides(self, payload, provider, model):
-        if not isinstance(payload, dict):
-            return payload
-
-        profile = self._model_parameter_profile(model)
+    def _apply_model_profile_payload(self, payload, profile):
         profile_parameters = profile.get("parameters") if isinstance(profile, dict) else None
         if isinstance(profile_parameters, dict):
             payload = dict(payload)
@@ -459,6 +502,12 @@ class LLMClient:
         if isinstance(profile, dict) and profile.get("max_tokens") and not payload.get("max_tokens"):
             payload = dict(payload)
             payload["max_tokens"] = profile["max_tokens"]
+        return payload
+
+    def _apply_provider_payload_overrides(self, payload, provider, model):
+        if not isinstance(payload, dict):
+            return payload
+        payload = self._apply_model_profile_payload(payload, self._model_parameter_profile(model))
 
         reasoning_effort = payload.get("reasoning_effort")
         if reasoning_effort:
@@ -556,6 +605,7 @@ class LLMClient:
             return []
 
         candidates = []
+        model_token_limits = {}
         for item in payload.get("data", []):
             if not isinstance(item, dict):
                 continue
@@ -565,6 +615,10 @@ class LLMClient:
                 model_id = str(item.get("name", "")).strip()
             if not model_id:
                 continue
+
+            limits = _advertised_token_limits(item)
+            if limits:
+                model_token_limits[model_id] = limits
 
             version_key = self._model_version_key(model_id)
             supported_parameters = self._extract_supported_parameters(item)
@@ -581,6 +635,7 @@ class LLMClient:
             candidates.append((sort_key, model_id, supported_parameters))
 
         # Keep latest/most specific versions first, then fall back to other aliases.
+        provider["model_token_limits"] = model_token_limits
         candidates.sort(reverse=True)
         return [
             {
@@ -614,6 +669,7 @@ class LLMClient:
         discovered = helper._discover_primary_models(provider)
         return {
             "models": [item["id"] for item in discovered],
+            "model_token_limits": provider.get("model_token_limits", {}),
             "model_capabilities": {
                 item["id"]: sorted(item["supported_parameters"]) if isinstance(item.get("supported_parameters"), set) else item.get("supported_parameters")
                 for item in discovered
@@ -644,6 +700,7 @@ class LLMClient:
             },
             "context_window_tokens": user_provider.get("context_window_tokens"),
             "max_output_tokens": user_provider.get("max_output_tokens"),
+            "model_token_limits": user_provider.get("model_token_limits", {}),
         }
         if not provider["model"]:
             discovered_models = self._discover_primary_models(provider)

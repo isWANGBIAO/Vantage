@@ -95,37 +95,33 @@ function normalizePromptContextWarning(source) {
   const warning = source.prompt_context_warning && typeof source.prompt_context_warning === 'object'
     ? source.prompt_context_warning
     : {};
-  const limit = Number(
-    warning.limit
-    ?? source.prompt_token_limit
-    ?? 250000,
-  );
+  const limitSource = warning.limit_source ?? source.prompt_token_limit_source;
+  // Older records stored the summed usage of all retries as a single prompt.
+  if (source.prompt_token_limit_exceeded === false
+    || (Number(source.attempts) > 1 && (!limitSource || !warning.observed_prompt_tokens))) {
+    return null;
+  }
+  const limit = Number(warning.limit ?? source.prompt_token_limit ?? 250000);
+  const recorded = 'prompt_tokens' in warning ? warning.prompt_tokens : source.prompt_tokens;
   const observedPromptTokens = Number(
     warning.observed_prompt_tokens
+    ?? recorded
     ?? source.estimated_prompt_tokens
-    ?? source.prompt_tokens,
   );
-  const exceeded = source.prompt_token_limit_exceeded === true
-    || (
-      Number.isFinite(observedPromptTokens)
-      && Number.isFinite(limit)
-      && observedPromptTokens > limit
-    );
-
-  if (!exceeded) {
+  if (!Number.isFinite(limit) || limit <= 0
+    || !Number.isFinite(observedPromptTokens) || observedPromptTokens <= limit) {
     return null;
   }
 
   return {
     limit,
+    knownLimit: limitSource === 'provider_model',
+    routeLabel: formatPoweredByLabel({
+      model: warning.model ?? source.model,
+      provider_route: warning.provider_route ?? source.provider_route,
+    }),
     observedPromptTokens,
-    estimated: warning.prompt_tokens === null
-      || warning.prompt_tokens === undefined
-      || (
-        warning.estimated_prompt_tokens !== null
-        && warning.estimated_prompt_tokens !== undefined
-        && warning.observed_prompt_tokens === warning.estimated_prompt_tokens
-      ),
+    estimated: Number(recorded) !== observedPromptTokens,
   };
 }
 
@@ -144,11 +140,28 @@ export function getActionPlanPromptContextWarning(stats) {
     }
 
     return requestWarnings.sort((left, right) => (
-      Number(right.observedPromptTokens || 0) - Number(left.observedPromptTokens || 0)
+      Number(right.knownLimit) - Number(left.knownLimit)
+      || (right.observedPromptTokens - right.limit) - (left.observedPromptTokens - left.limit)
     ))[0];
   }
 
-  return normalizePromptContextWarning(stats);
+  // A historical run total alone does not describe the size of either prompt.
+  return stats.section || stats.prompt_context_warning?.limit_source
+    ? normalizePromptContextWarning(stats)
+    : null;
+}
+
+export function formatPromptContextWarning(warning, t) {
+  const threshold = warning.knownLimit ? 'context_limit' : 'recommendation';
+  return {
+    title: t(`action_plan.${threshold}.title`),
+    message: t(`action_plan.${threshold}.message`, {
+      tokens: t(warning.estimated ? 'action_plan.input.estimated' : 'action_plan.input.recorded', {
+        value: warning.observedPromptTokens.toLocaleString('en-US'),
+      }),
+      limit: warning.limit.toLocaleString('en-US'),
+    }),
+  };
 }
 
 export function formatCompactTokenValue(value) {

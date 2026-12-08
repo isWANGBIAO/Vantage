@@ -62,12 +62,11 @@ test('ActionPlan separates incomplete streams from unavailable usage notices', (
   assert.ok(appCssSource.includes('.action-plan-info'));
 });
 
-test('ActionPlan warns when prompt size exceeds the proxy context limit', () => {
+test('ActionPlan renders the localized notice for the actual warning route', () => {
   assert.ok(actionPlanSource.includes('getActionPlanPromptContextWarning'));
   assert.ok(actionPlanSource.includes('action-plan-context-warning'));
-  assert.ok(actionPlanSource.includes("t('action_plan.context_limit.title')"));
-  assert.ok(actionPlanSource.includes("'action_plan.context_limit.message'"));
-  assert.ok(actionPlanSource.includes("'action_plan.context_limit.estimated_message'"));
+  assert.ok(actionPlanSource.includes('formatPromptContextWarning(promptContextWarning, t)'));
+  assert.ok(actionPlanSource.includes('promptContextWarning.routeLabel'));
 });
 
 test('ActionPlan no longer depends on delimiter parsing or thinking-as-reply fallback', () => {

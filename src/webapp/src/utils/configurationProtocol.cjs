@@ -87,6 +87,7 @@ function toBackendSettingsPayload(payload) {
             'context_window_tokens',
             'max_output_tokens',
             'model_capabilities',
+            'model_token_limits',
         ];
         const normalizedProviderConfig = { ...providerConfig };
         if (Object.prototype.hasOwnProperty.call(providerConfig, 'providers')) {

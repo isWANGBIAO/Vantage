@@ -21,7 +21,7 @@ if __name__ == "__main__":
 
 from src.core.context import ContextManager, atomic_write_json, context_transaction, write_context_messages
 from src.services.action_plan_language import OUTPUT_LANGUAGE_ENV, resolve_action_plan_output_language
-from src.services.llm_client import LLMClient, StreamIncompleteError
+from src.services.llm_client import DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING, LLMClient, StreamIncompleteError
 from src.services.audio_service import AudioService, AudioTranscriptionError
 from src.services.model_call_recorder import get_session_usage_summary, normalize_usage
 from src.utils.data_loader import DataLoader
@@ -69,7 +69,6 @@ DEFAULT_TODAY_ACTION_PLAN_TEMPLATE = (
     "and risks. Do not repeat the long-term analysis."
 )
 ACTION_PLAN_TIME_SERIES_START_DATE = "2025-01-01"
-ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT = 250_000
 ACTION_PLAN_DEFAULT_OUTPUT_RESERVE_TOKENS = 32_768
 ACTION_PLAN_DEFAULT_PROTOCOL_OVERHEAD_TOKENS = 2_048
 
@@ -188,32 +187,33 @@ def _as_float_or_none(value):
         return None
 
 
-def _build_prompt_context_limit_metadata(*, prompt_tokens=None, estimated_prompt_tokens=None):
-    observed_values = []
-    for value in (prompt_tokens, estimated_prompt_tokens):
-        if value is None:
-            continue
-        try:
-            observed_values.append(int(float(value)))
-        except (TypeError, ValueError):
-            continue
-    observed_prompt_tokens = max(observed_values) if observed_values else None
-    exceeded = (
-        observed_prompt_tokens is not None
-        and observed_prompt_tokens > ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT
+def _build_prompt_context_limit_metadata(*, client=None, model=None, provider_route=None,
+                                         prompt_tokens=None, estimated_prompt_tokens=None):
+    resolver = getattr(client, "get_prompt_warning_limit", None)
+    known_limit = (
+        resolver(model=model, provider_route=provider_route)
+        if callable(resolver) and model and provider_route else None
     )
+    source = "provider_model" if known_limit else "vantage_recommendation"
+    limit = known_limit or DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING
+    observed_prompt_tokens = prompt_tokens if prompt_tokens is not None else estimated_prompt_tokens
+    exceeded = observed_prompt_tokens is not None and observed_prompt_tokens > limit
     warning = None
     if exceeded:
         warning = {
             "code": "prompt_context_limit_exceeded",
-            "limit": ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT,
+            "limit": limit,
+            "limit_source": source,
+            "model": model,
+            "provider_route": provider_route,
             "prompt_tokens": prompt_tokens,
-            "estimated_prompt_tokens": estimated_prompt_tokens,
+            "estimated_prompt_tokens": estimated_prompt_tokens if prompt_tokens is None else None,
             "observed_prompt_tokens": observed_prompt_tokens,
         }
 
     return {
-        "prompt_token_limit": ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT,
+        "prompt_token_limit": limit,
+        "prompt_token_limit_source": source,
         "prompt_token_limit_exceeded": exceeded,
         "prompt_context_warning": warning,
     }
@@ -230,11 +230,20 @@ def _build_prompt_context_limit_summary(request_stats):
     if request_warnings:
         warning = max(
             request_warnings,
-            key=lambda item: int(item.get("observed_prompt_tokens") or 0),
+            key=lambda item: (
+                item["limit_source"] == "provider_model",
+                item["observed_prompt_tokens"] - item["limit"],
+            ),
         )
 
+    # Rounds may use different routes. Never invent a common limit for them.
+    limits = {(r["prompt_token_limit"], r["prompt_token_limit_source"]) for r in request_stats or ()}
+    limit, source = (warning["limit"], warning["limit_source"]) if warning else (
+        next(iter(limits)) if len(limits) == 1 else (None, None)
+    )
     return {
-        "prompt_token_limit": ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT,
+        "prompt_token_limit": limit,
+        "prompt_token_limit_source": source,
         "prompt_token_limit_exceeded": warning is not None,
         "prompt_context_warning": warning,
     }
@@ -296,7 +305,8 @@ def build_action_plan_request_stats(section, result):
         "stream_terminal_event": payload.get("stream_terminal_event"),
         "finish_reason": payload.get("finish_reason"),
     }
-    stats.update(_build_prompt_context_limit_metadata(prompt_tokens=prompt_tokens))
+    stats.update(payload.get("prompt_context_metadata") or
+                 _build_prompt_context_limit_metadata(prompt_tokens=prompt_tokens))
     return stats
 
 
@@ -347,7 +357,7 @@ def _resolve_action_plan_prompt_budget(client, model, provider_route):
     return {
         "input_budget_tokens": max(
             1,
-            ACTION_PLAN_PROXY_PROMPT_TOKEN_LIMIT
+            DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING
             - ACTION_PLAN_DEFAULT_OUTPUT_RESERVE_TOKENS
             - ACTION_PLAN_DEFAULT_PROTOCOL_OVERHEAD_TOKENS,
         ),
@@ -399,11 +409,12 @@ def run_action_plan_round(
     metadata=None,
     emit=print,
 ):
-    _validate_complete_action_plan_budget(client, messages, model_override, provider_route)
+    estimated = _validate_complete_action_plan_budget(client, messages, model_override, provider_route)
     total_attempts = max_empty_content_retries + 1
     attempt_usages = []
     total_duration = 0.0
     last_result = {}
+    attempt_limits = []
 
     for attempt in range(1, total_attempts + 1):
         if emit_start_before_first_attempt or attempt > 1:
@@ -456,6 +467,18 @@ def run_action_plan_round(
             raise
         last_result = dict(result or {})
         attempt_usage = last_result.get("usage")
+        # Usage totals are additive for billing, but context limits apply to
+        # individual requests, including a retry that used a different route.
+        attempt_limits.append(_build_prompt_context_limit_metadata(
+            client=client, model=last_result.get("model"), provider_route=last_result.get("provider_route"),
+            prompt_tokens=normalize_usage(attempt_usage)["prompt_tokens"] or None,
+            estimated_prompt_tokens=estimated,
+        ))
+        last_result["prompt_context_metadata"] = (
+            _build_prompt_context_limit_summary(attempt_limits)
+            if any(item["prompt_token_limit_exceeded"] for item in attempt_limits)
+            else attempt_limits[-1]
+        )
         attempt_usages.append(attempt_usage)
         total_usage = _sum_usage_totals(*attempt_usages)
         usage_available = any(value is not None and value > 0 for value in total_usage.values())
@@ -784,11 +807,6 @@ def main():
                 prompt_path = Path(args.prompt_file)
                 prompt_text = prompt_path.read_text(encoding="utf-8")
             else:
-                prompt_budget = _resolve_action_plan_prompt_budget(
-                    client,
-                    model_override,
-                    provider_route,
-                )
                 personal_source = DataLoader.resolve_data_path("Prompt_Personal_Info.md")
                 time_source = DataLoader.resolve_data_path("Time.xlsx")
                 prompt_text = DataLoader.construct_prompt(
@@ -873,6 +891,9 @@ def main():
                 "requests": [],
             }
             initial_stats.update(_build_prompt_context_limit_metadata(
+                client=client,
+                model=next(iter(prompt_budget.get("candidate_models", ())), model_override),
+                provider_route=next(iter(prompt_budget.get("candidate_routes", ())), provider_route),
                 estimated_prompt_tokens=estimated_prompt_tokens,
             ))
 
