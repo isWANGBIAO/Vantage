@@ -5,24 +5,27 @@ from . import runtime as _runtime
 
 
 from fastapi.responses import JSONResponse
+from dataclasses import replace
 from src.services.location_trust import LocationPurpose
 from src.services.location_trust import LocationSample
 from src.services.location_trust import LocationStatus
 from src.services.location_trust import LocationTrustResolver
-from typing import Optional
+from typing import Annotated, Optional
 from pathlib import Path
 import asyncio
 from src.services.location_trust import browser_location_rejection
 from src.services.location_trust import compare_browser_location
-from datetime import datetime
+from datetime import date as CalendarDate, datetime, time
 from src.manager.get_location import get_trusted_location_sample_async
+from src.services.activity_timeline import ActivityTimeline, activity_timeline
 from src.services.capture_storage_forecast import capture_storage_forecast
+from src.services.presence_timeline import read_capture_presence
 import os
 import psutil
 import requests
 import shutil
 from datetime import timezone
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query, Response
 
 router = APIRouter()
 
@@ -52,6 +55,29 @@ def _build_status_payload():
 @router.get("/api/v1/system/status")
 async def get_status():
     return _build_status_payload()
+
+@router.get("/api/v1/system/activity-timeline")
+def get_activity_timeline(
+    response: Response,
+    date: Annotated[str | None, Query(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] = None,
+) -> ActivityTimeline:
+    """Read both timeline layers for a single local calendar day (default: today)."""
+    response.headers["Cache-Control"] = "no-store"
+    now = datetime.now()
+    try:
+        day = now.date() if date is None else CalendarDate.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid local calendar date.") from None
+    if day > now.date():
+        raise HTTPException(status_code=422, detail="The activity date cannot be in the future.")
+    if day == now.date():
+        diary = activity_timeline.read(now)
+        capture_until = now
+    else:
+        diary = activity_timeline.read(now, day=day)
+        capture_until = datetime.combine(day, time.max, tzinfo=now.tzinfo)
+    capture = read_capture_presence(capture_until, _runtime.state.photos_path, _runtime.state.screenshots_path)
+    return replace(diary, presence=capture.intervals, presence_points=capture.points)
 
 @router.get("/api/v1/system/statistics")
 async def get_sys_stats():

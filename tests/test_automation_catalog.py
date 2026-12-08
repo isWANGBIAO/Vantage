@@ -65,6 +65,7 @@ EXPECTED_OPERATION_NAMES = {
     "settings.open_path",
     "settings.state.read",
     "settings.update",
+    "system.activity_timeline.read",
     "system.air_quality.read",
     "system.detection.toggle",
     "system.locale.read",

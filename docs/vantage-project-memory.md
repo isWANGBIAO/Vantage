@@ -74,6 +74,10 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 
 设置→通用→中文字体通过同一settings.json的`chinese_font_family`保存，默认`microsoft-yahei`，可选`noto-sans-sc`、`microsoft-jhenghei`、`pingfang-sc`。字体选择独立于显示语言；成功保存后统一更新正文、标题、控件、代码/日志、Never Stop Shadow DOM及ECharts Canvas/HTML提示框，重开后保留。只使用本机字体，不下载或打包字体；所选字体缺失时明确后备到微软雅黑、苹方及系统字体。正常英文/数字保留Inter、Segoe UI或Consolas优先级。
 
+仪表盘的活动时间轴位于时钟卡片与媒体卡片之间，按本地日历日显示 00:00–24:00。默认跟随今天；可通过日期选择器、前后一天按钮或在日期上滚动滚轮回看，再一键回到今天。只有今天显示当前时刻线。`system.activity_timeline.read` 的可选 `date` 同时选择日记和在位记录的日期，不改变系统时钟。日记读取 Time.xlsx「记录」页临时副本：在选中日期行按明确时刻识别活动，包括「洗澡」等独立活动列。有明确起止的画成紫色区段，跨午夜只画所选日的部分；单个时刻画成紫点，不推算时长。悬停或聚焦可查看活动名称和时间；时长、配速、含义不明的数字不绘制。无记录与文件暂不可读分别显示；不读取账号页、不写原表、不调用模型。
+
+同一条轴绿色是在位采集证据，紫色仍是 Excel 活动。绿色只读取已配置的自动截图和摄像头照片目录中所选日期标准文件名的时间戳，不打开图片、不重新识别、不新增采集或独立在位记录。多屏与两类文件按分钟去重，同分钟优先自动截图；相邻样本的实际时间差不超过 3 分钟就合为一段，超过则断开。这是基于采集时间的区间估算；单个样本画点，不显示时长。重叠时可同时查看活动与在位详情，即使 Excel 暂不可读也不影响绿色标记。
+
 图表页可见时每30秒自动核对来源，切回图表页或恢复窗口焦点时立即核对；隐藏页面暂停请求，返回时补查。后端对Time.xlsx和Balance Sheet.xlsx全部内容计算版本，不只看最近记录，也覆盖文件替换、删除、重建和跨日财务口径。`plots.read`可传上次成功的`known_revision`；数据未变化返回`unchanged`，不重新计算或重绘。新数据完整读取后更新，保留显示模式和缩放；并发请求合并，变化中的工作簿不发布为完整缓存。暂时读取失败时保留原有对应图表、明确提示并重试；确定性无数据则清空相应旧图，不用过期数据冒充新结果。只在本机读取，不修改原表，也不触发AI分析。
 
 图表页的蛙泳趋势与跑步共用 Time.xlsx 的只读临时副本，优先读取「记录」页的「运动」列。仅纳入明确标为蛙泳的记录；距离统一为米，配速统一为每 100 米，未记录配速时仅用同一次的距离和用时换算，心率不估算。HRC 用同一场的游速除以心率（m/beat），缺少配速或心率时留空。多轴折线按场次等距排列，同一天的多场依原记录顺序各占一列。
@@ -116,6 +120,7 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 | 相机检测框显示切换 | system.detection.toggle | vantage system detection toggle |
 | 在系统文件管理器打开照片/截图目录 | system.media.open_folder | vantage system media open-folder |
 | 当前可信位置的空气质量 | system.air_quality.read | vantage system air-quality read |
+| 今日活动与已确认在位时段（本地只读） | system.activity_timeline.read | vantage system activity-timeline read |
 | 最新照片/截图及扫描状态 | system.media.latest.read | vantage system media latest read |
 | 久坐状态 | sedentary.read | vantage sedentary read |
 | 刷新仪表盘图表缓存 | plots.refresh | vantage plots refresh |

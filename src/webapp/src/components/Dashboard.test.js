@@ -4,6 +4,13 @@ import { readFileSync } from 'node:fs';
 
 const dashboardSource = readFileSync(new URL('./Dashboard.jsx', import.meta.url), 'utf8');
 
+test('Dashboard renders the full-width activity row after the clock card and before media', () => {
+  const header = dashboardSource.indexOf('className="glass-panel dashboard-top-row"');
+  const timeline = dashboardSource.indexOf('<DashboardActivityTimeline time={time} isVisible={isVisible} />');
+  const media = dashboardSource.indexOf('className="dashboard-media-grid"');
+  assert.ok(header >= 0 && header < timeline && timeline < media);
+});
+
 test('Dashboard uses the backend capture forecast instead of HEAD headers or a hard-coded cadence', () => {
   assert.ok(dashboardSource.includes('getStorageForecastPresentation(stats?.storage_forecast)'));
   assert.ok(dashboardSource.includes('t(storageForecastPresentation.remaining.key, storageForecastPresentation.remaining.params)'));

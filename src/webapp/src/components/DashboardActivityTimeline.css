@@ -1,0 +1,251 @@
+.dashboard-activity-timeline {
+  padding: 0.8rem 1.5rem 0.7rem;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard-activity-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.45rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.55rem;
+}
+
+.dashboard-activity-heading h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.dashboard-activity-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-inline-end: auto;
+  max-width: 100%;
+}
+
+.dashboard-activity-nav button,
+.dashboard-activity-date {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.8rem;
+  padding: .1rem .45rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: none;
+  font: inherit;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-activity-nav button:disabled { opacity: .45; cursor: default; }
+.dashboard-activity-date:focus-within { outline: 2px solid var(--primary-color); }
+.dashboard-activity-date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.dashboard-activity-date input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+
+.dashboard-activity-time,
+.dashboard-activity-ticks {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-activity-ruler {
+  position: relative;
+}
+
+.dashboard-activity-track {
+  --activity-lane-step: 0.9rem;
+  position: relative;
+  height: calc(var(--activity-lanes) * var(--activity-lane-step));
+  border-radius: 5px;
+  background: var(--bg-surface-hover);
+}
+
+.dashboard-activity-track .dashboard-activity-segment {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--activity-lane) * var(--activity-lane-step) + 1px);
+  left: var(--activity-start);
+  width: var(--activity-width);
+  height: calc(var(--activity-lane-step) - 2px);
+  padding: 0;
+  min-width: 1px;
+  border-radius: 4px;
+  background: var(--primary-color);
+  box-shadow: none;
+  color: var(--text-primary);
+  transition: none;
+}
+
+.dashboard-activity-track .dashboard-activity-presence {
+  position: absolute;
+  inset-block: 0;
+  left: var(--activity-start);
+  width: var(--activity-width);
+  padding: 0;
+  min-width: 1px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #24b679 42%, var(--bg-surface-hover));
+  box-shadow: inset 0 -2px #24b679;
+  transition: none;
+}
+
+.dashboard-activity-track :is(.dashboard-activity-presence-point, .dashboard-activity-diary-point) {
+  position: absolute;
+  z-index: 3;
+  --activity-point-color: #24b679;
+  inset-block: 0;
+  left: var(--activity-start);
+  width: 0.875rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(-50%);
+  transition: none;
+}
+
+.dashboard-activity-track .dashboard-activity-diary-point {
+  z-index: 4;
+  --activity-point-color: var(--primary-color);
+}
+
+:is(.dashboard-activity-presence-point, .dashboard-activity-diary-point)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--activity-point-color);
+  box-shadow: 0 0 0 1px var(--bg-surface);
+  transform: translate(-50%, -50%);
+}
+
+.dashboard-activity-presence-point[data-coincident]::before { top: 71%; }
+.dashboard-activity-diary-point[data-coincident]::before { top: 29%; }
+
+.dashboard-activity-track :is(.dashboard-activity-presence-point, .dashboard-activity-diary-point):is(:hover, :focus-visible) {
+  outline: 2px solid var(--activity-point-color);
+  outline-offset: 1px;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(-50%);
+}
+
+.dashboard-activity-track.has-presence .dashboard-activity-segment {
+  /* Leave the green inset visible even during a completely overlapping activity. */
+  height: calc(var(--activity-lane-step) - 4px);
+}
+
+.dashboard-activity-track .dashboard-activity-presence:hover,
+.dashboard-activity-track .dashboard-activity-presence:focus-visible {
+  outline: 2px solid #24b679;
+  outline-offset: 1px;
+  box-shadow: inset 0 -2px #24b679;
+  transform: none;
+}
+
+.dashboard-activity-track .dashboard-activity-segment:hover,
+.dashboard-activity-track .dashboard-activity-segment:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+  box-shadow: none;
+  transform: none;
+}
+
+.dashboard-activity-now {
+  position: absolute;
+  z-index: 3;
+  top: -4px;
+  bottom: -4px;
+  left: var(--activity-now);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--bg-surface);
+  pointer-events: none;
+}
+
+.dashboard-activity-ticks {
+  position: relative;
+  height: 1.15rem;
+  margin-top: 0.35rem;
+}
+
+.dashboard-activity-ticks span {
+  position: absolute;
+  left: var(--activity-tick);
+  transform: translateX(-50%);
+}
+
+.dashboard-activity-ticks span:first-child { transform: none; }
+.dashboard-activity-ticks span:last-child { transform: translateX(-100%); }
+
+.dashboard-activity-tooltip {
+  position: absolute;
+  z-index: 4;
+  left: clamp(min(9rem, 50%), var(--activity-anchor), max(calc(100% - 9rem), 50%));
+  top: calc(100% + 0.22rem);
+  transform: translateX(-50%);
+  width: min(18rem, 100%);
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.72rem;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-activity-tooltip-entry {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.dashboard-activity-tooltip span,
+.dashboard-activity-status {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.dashboard-activity-status {
+  margin-top: 0.22rem;
+}
+
+@media (max-width: 640px) {
+  .dashboard-activity-timeline { padding-inline: 1rem; }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import CameraFeed from './CameraFeed';
+import DashboardActivityTimeline from './DashboardActivityTimeline.jsx';
 import './Dashboard.css';
 import {
   Activity,
@@ -295,6 +296,8 @@ export default function Dashboard({ isVisible = false }) {
           </div>
         </div>
       </div>
+
+      <DashboardActivityTimeline time={time} isVisible={isVisible} />
 
       <div className="dashboard-media-grid">
         <div
