@@ -357,7 +357,7 @@ class ActionPlanRequestStatsTests(unittest.TestCase):
                     {"content": "done", "model": "B", "provider_route": "backup",
                      "usage": {"prompt_tokens": 140000}},
                 ])
-                client.get_prompt_warning_limit = lambda *, model, provider_route: {
+                client.get_prompt_warning_limit = lambda *, model, provider_route, backup_limit=backup_limit: {
                     ("A", "primary"): 400000, ("B", "backup"): backup_limit,
                 }[(model, provider_route)]
                 result, _ = run_prompt.run_action_plan_round(
