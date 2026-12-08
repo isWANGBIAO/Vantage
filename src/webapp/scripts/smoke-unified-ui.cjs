@@ -61,6 +61,26 @@ const shoppingPath = '/api/v1/finance/purchase-recommendations';
 const pendingShoppingResponses = [];
 let holdShoppingLanguage = null;
 let englishShoppingReason = 'Synthetic recommendation for reading.';
+const activityTimelinePath = '/api/v1/system/activity-timeline';
+const syntheticActivity = [
+    { name: 'Synthetic focused work', start_minute: 555, end_minute: 600 },
+    { name: 'Synthetic recorded walk', start_minute: 825, end_minute: 855 },
+];
+const syntheticPresence = [
+    { start_minute: 570, end_minute: 620 },
+    { start_minute: 660, end_minute: 705 },
+];
+const syntheticPresencePoints = [735.25, 843.5];
+const syntheticDiaryPoints = [
+    { name: 'Synthetic check-in', minute: 688, kind: 'activity' },
+    { name: 'Synthetic appointment', minute: 760, kind: 'activity' },
+    { name: 'Synthetic quick note', minute: 760, kind: 'activity' },
+];
+const readyTimeline = {
+    status: 'ready', activities: syntheticActivity, activity_points: syntheticDiaryPoints,
+    presence: syntheticPresence, presence_points: syntheticPresencePoints,
+};
+let timelineFixture = readyTimeline;
 
 function syntheticProviders() {
     return { version: 2, selected_provider: 'alpha', providers: Object.fromEntries(['alpha', 'beta'].map(route => [route, {
@@ -406,6 +426,17 @@ async function serveFixture(req, res) {
         } else result = new URL(req.url, 'http://127.0.0.1').searchParams.get('known_revision') === revision
             ? { unchanged: true, source_revision: revision }
             : { ...readFixtures[pathname], source_revision: revision };
+    } else if (req.method === 'GET' && pathname === activityTimelinePath) {
+        const day = new Date();
+        const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+        const selected = searchParams.get('date');
+        result = selected === '2001-02-03'
+            ? { date: selected, status: 'ready', activity_points: [], presence_points: [], activities: [], presence: [] }
+            : selected && selected !== date
+            ? { date: selected, status: 'ready', activity_points: [], presence_points: [],
+                activities: [{ name: 'Synthetic shower', start_minute: 63, end_minute: 83 }],
+                presence: [{ start_minute: 51, end_minute: 65 }] }
+            : { date, ...timelineFixture };
     } else if (req.method === 'GET' && Object.hasOwn(readFixtures, pathname)) {
         res.statusCode = fixtureStatus[pathname] || 200;
         result = readFixtures[pathname];
@@ -870,6 +901,172 @@ async function exerciseUi() {
 
     await navigate('dashboard', '.dashboard-page', 'System Dashboard');
     await waitFor('synthetic dashboard data', () => document.querySelector('.dashboard-page')?.innerText.includes('12%'));
+    if (runsRecoveryCase('activity-timeline')) {
+        const activity = '.dashboard-activity-segment[data-start-minute="555"]';
+        const present = '.dashboard-activity-presence[data-start-minute="660"]';
+        const isolatedPoint = '.dashboard-activity-presence-point[data-minute="735.25"]';
+        const overlappingPoint = '.dashboard-activity-presence-point[data-minute="843.5"]';
+        const diaryPointAtDesk = '.dashboard-activity-diary-point[data-minute="688"]';
+        const sameTimeDiaryPoint = '.dashboard-activity-diary-point[data-minute="760"]';
+        async function hoverTimelineMinute(minute, selector) {
+            const point = await evaluate((minute, selector) => {
+                const track = document.querySelector('.dashboard-activity-track').getBoundingClientRect();
+                const row = document.querySelector(selector).getBoundingClientRect();
+                return { x: Math.round(track.x + track.width * minute / 1440), y: Math.round(row.y + row.height / 2) };
+            }, minute, selector);
+            await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        }
+        await waitFor('24-hour timeline between the heading and media', () => {
+            const timeline = document.querySelector('.dashboard-top-row + .dashboard-activity-timeline + .dashboard-media-grid')?.previousElementSibling;
+            const recorded = [...(timeline?.querySelectorAll('.dashboard-activity-segment') || [])];
+            const presence = [...(timeline?.querySelectorAll('.dashboard-activity-track > .dashboard-activity-presence') || [])];
+            const track = timeline?.querySelector('.dashboard-activity-track')?.getBoundingClientRect();
+            return timeline?.dataset.timelineState === 'ready'
+                && timeline.querySelector('.dashboard-activity-now')
+                && ['00:00', '06:00', '12:00', '18:00', '24:00'].every(tick => timeline.innerText.includes(tick))
+                && recorded.map(button => `${button.dataset.startMinute}-${button.dataset.endMinute}`).join(',') === '555-600,825-855'
+                && presence.map(button => `${button.dataset.startMinute}-${button.dataset.endMinute}`).join(',') === '570-620,660-705'
+                && [...timeline.querySelectorAll('.dashboard-activity-track > .dashboard-activity-presence-point')]
+                    .map(button => button.dataset.minute).join(',') === '735.25,843.5'
+                && [...timeline.querySelectorAll('.dashboard-activity-track > .dashboard-activity-diary-point')]
+                    .map(button => button.dataset.minute).join(',') === '688,760'
+                && timeline.querySelectorAll('.dashboard-activity-track').length === 1
+                && track?.width > 0 && [...recorded, ...presence].every(button => {
+                    const { x, width } = button.getBoundingClientRect();
+                    const start = Number(button.dataset.startMinute);
+                    const length = Number(button.dataset.endMinute) - start;
+                    return Math.abs(x - track.x - track.width * start / 1440) < 2
+                        && Math.abs(width - track.width * length / 1440) < 2;
+                });
+        });
+        const hovered = () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip[role="tooltip"]');
+            return tooltip?.getClientRects().length && /Synthetic focused work/.test(tooltip.innerText)
+                && /0?9:15/.test(tooltip.innerText) && /10:00/.test(tooltip.innerText) && /45/.test(tooltip.innerText);
+        };
+        await hoverTimelineMinute(560, activity);
+        await waitFor('hover shows activity, start/end, and duration', hovered);
+        await waitFor('unmatched part of the activity has no presence detail', () =>
+            !document.querySelector('.dashboard-activity-tooltip [data-timeline-detail="presence"]'));
+        await hoverTimelineMinute(580, activity);
+        await waitFor('partial overlap shows both kinds of detail in one tooltip', () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip');
+            return tooltip?.querySelector('[data-timeline-detail="activity"]')
+                && tooltip.querySelector('[data-timeline-detail="presence"]')
+                && /At desk/.test(tooltip.innerText) && /09:30/.test(tooltip.innerText) && /10:20/.test(tooltip.innerText);
+        });
+        await hoverTimelineMinute(665, present);
+        await waitFor('green-only segment shows at-desk time and own duration', () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip');
+            return tooltip?.querySelector('[data-timeline-detail="presence"]')
+                && !tooltip.querySelector('[data-timeline-detail="activity"]')
+                && /At desk/.test(tooltip.innerText) && /11:00/.test(tooltip.innerText) && /11:45/.test(tooltip.innerText)
+                && /45 min/.test(tooltip.innerText);
+        });
+        await hoverTimelineMinute(735.25, isolatedPoint);
+        await waitFor('an isolated filename timestamp is a point with no inferred duration', () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip');
+            const point = tooltip?.querySelector('[data-timeline-detail="presence"][data-timeline-point]');
+            return point && /At desk/.test(point.innerText) && /12:15:15/.test(point.innerText)
+                && !/\b(?:hr|min|sec)\b/.test(point.innerText) && !tooltip.querySelector('[data-timeline-detail="activity"]');
+        });
+        await hoverTimelineMinute(843.5, overlappingPoint);
+        await waitFor('a filename point and overlapping diary activity retain both details', () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip');
+            return tooltip?.querySelector('[data-timeline-detail="presence"][data-timeline-point]')?.innerText.includes('14:03:30')
+                && tooltip.querySelector('[data-timeline-detail="activity"]')?.innerText.includes('Synthetic recorded walk');
+        });
+        await hoverTimelineMinute(688, diaryPointAtDesk);
+        await waitFor('a diary dot is untimed in duration and also shows overlapping presence', () => {
+            const tooltip = document.querySelector('.dashboard-activity-tooltip');
+            const diary = tooltip?.querySelector('[data-timeline-detail="activity"][data-timeline-point]');
+            return diary?.innerText.includes('Synthetic check-in') && diary.innerText.includes('11:28')
+                && !/\b(?:hr|min|sec)\b/.test(diary.innerText)
+                && tooltip.querySelector('[data-timeline-detail="presence"]')?.innerText.includes('At desk');
+        });
+        await hoverTimelineMinute(760, sameTimeDiaryPoint);
+        await waitFor('all same-time diary records remain inspectable', () => {
+            const details = [...document.querySelectorAll('.dashboard-activity-tooltip [data-timeline-detail="activity"][data-timeline-point]')];
+            return details.length === 2 && details.every(entry => entry.innerText.includes('12:40'))
+                && details.some(entry => entry.innerText.includes('Synthetic appointment'))
+                && details.some(entry => entry.innerText.includes('Synthetic quick note'));
+        });
+        await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+        await waitFor('leaving the segment closes its tooltip', () => !document.querySelector('.dashboard-activity-tooltip'));
+        await evaluate(selector => document.querySelector(selector).focus({ preventScroll: true }), activity);
+        await waitFor('keyboard focus exposes the same activity details', hovered);
+        timelineFixture = { status: 'unavailable', activities: [], presence: syntheticPresence, presence_points: syntheticPresencePoints };
+        await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+        await navigate('dashboard', '.dashboard-page', 'System Dashboard');
+        await waitFor('failed diary source does not blank confirmed presence', () =>
+            document.querySelector('.dashboard-activity-timeline')?.dataset.timelineState === 'unavailable'
+            && document.querySelectorAll('.dashboard-activity-presence').length === 2
+            && document.querySelectorAll('.dashboard-activity-presence-point').length === 2
+            && !document.querySelector('.dashboard-activity-segment, .dashboard-activity-diary-point'));
+        timelineFixture = { ...readyTimeline, activities: [], presence: [], presence_points: [] };
+        await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+        await navigate('dashboard', '.dashboard-page', 'System Dashboard');
+        await waitFor('a day with only diary points is not treated as empty', () =>
+            document.querySelector('.dashboard-activity-timeline')?.dataset.timelineState === 'ready'
+            && document.querySelectorAll('.dashboard-activity-diary-point').length === 2
+            && !document.querySelector('.dashboard-activity-segment'));
+        timelineFixture = { status: 'ready', activities: [], presence: [], presence_points: [] };
+        await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+        await navigate('dashboard', '.dashboard-page', 'System Dashboard');
+        await waitFor('a confirmed empty day has no synthetic intervals', () =>
+            document.querySelector('.dashboard-activity-timeline')?.dataset.timelineState === 'empty'
+            && !document.querySelector('.dashboard-activity-segment, .dashboard-activity-diary-point, .dashboard-activity-presence, .dashboard-activity-presence-point'));
+        timelineFixture = readyTimeline;
+        await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+        await navigate('dashboard', '.dashboard-page', 'System Dashboard');
+        await waitFor('activity data recovers when the source is readable again', () =>
+            document.querySelectorAll('.dashboard-activity-segment').length === 2);
+        const today = await evaluate(() => document.querySelector('.dashboard-activity-timeline').dataset.timelineDate);
+        const previousDay = (iso, days) => {
+            const d = new Date(iso + 'T12:00:00Z');
+            d.setUTCDate(d.getUTCDate() - days);
+            return d.toISOString().slice(0, 10);
+        };
+        const showsHistory = expected => {
+            const card = document.querySelector('.dashboard-activity-timeline');
+            return card.dataset.timelineDate === expected && card.dataset.timelineState === 'ready'
+                && card.querySelector('.dashboard-activity-segment[data-start-minute="63"][data-end-minute="83"]')
+                && card.querySelector('.dashboard-activity-presence[data-start-minute="51"]')
+                && !card.querySelector('.dashboard-activity-now, .dashboard-activity-segment[data-start-minute="555"]');
+        };
+        await click('[data-activity-nav="previous"]');
+        await waitFor('both timeline sources change to yesterday and Now is hidden', showsHistory, previousDay(today, 1));
+        const dateWheel = await evaluate(() => {
+            const r = document.querySelector('[data-activity-date-wheel]').getBoundingClientRect();
+            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        });
+        await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+            type: 'mouseWheel', ...dateWheel, deltaX: 0, deltaY: -120,
+        });
+        await waitFor('one wheel notch over date selects one earlier day', showsHistory, previousDay(today, 2));
+        assert.equal(await evaluate(() => {
+            const event = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true });
+            return document.querySelector('.dashboard-activity-track').dispatchEvent(event);
+        }), true, 'Wheel events over the ruler must remain available for page scrolling');
+        await evaluate(date => {
+            const input = document.querySelector('input[data-activity-nav="date"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, date);
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, '2001-02-03');
+        await waitFor('date picker selects an empty day without old diary or presence', () => {
+            const card = document.querySelector('.dashboard-activity-timeline');
+            return card.dataset.timelineDate === '2001-02-03' && card.dataset.timelineState === 'empty'
+                && !card.querySelector('.dashboard-activity-now, .dashboard-activity-track button');
+        });
+        await click('[data-activity-nav="today"]');
+        await waitFor('return to today restores actual-date evidence and Now', expected => {
+            const card = document.querySelector('.dashboard-activity-timeline');
+            return card.dataset.timelineDate === expected && card.querySelector('.dashboard-activity-now')
+                && card.querySelector('.dashboard-activity-segment[data-start-minute="555"]')
+                && !card.querySelector('.dashboard-activity-segment[data-start-minute="63"]');
+        }, today);
+        console.log('PASS One 24-hour dashboard axis shows diary ranges and points, same-time records, and filename-backed presence');
+    }
     if (runsRecoveryCase('aqi')) {
         await waitFor('initial valid AQI', () => document.querySelector('.dashboard-page')?.innerText.includes('Synthetic city - Moderate'));
         fixtureStatus['/api/v1/system/air-quality'] = 503;

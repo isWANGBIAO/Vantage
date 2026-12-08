@@ -295,6 +295,16 @@ function sanitizeProviderEntry(route, entry) {
     if (value !== null) sanitized[key] = value;
   }
   const capabilities = safeEntry.model_capabilities;
+  const modelLimits = safeEntry.model_token_limits;
+  if (modelLimits && typeof modelLimits === 'object' && !Array.isArray(modelLimits)) {
+    sanitized.model_token_limits = Object.fromEntries(Object.entries(modelLimits).flatMap(([id, limits]) => {
+      if (!id.trim() || !limits || typeof limits !== 'object') return [];
+      const fields = ['max_input_tokens', 'context_window_tokens']
+        .filter(key => Number.isSafeInteger(limits[key]) && limits[key] > 0)
+        .map(key => [key, limits[key]]);
+      return fields.length ? [[id.trim(), Object.fromEntries(fields)]] : [];
+    }));
+  }
   if (capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities)) {
     sanitized.model_capabilities = Object.fromEntries(Object.entries(capabilities)
       .filter(([model, parameters]) => model.trim() && (parameters === null || (Array.isArray(parameters) && parameters.every(item => typeof item === 'string'))))

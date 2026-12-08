@@ -33,6 +33,10 @@ class LLMClientTests(unittest.TestCase):
         self.assertEqual(resolved["source"], "provider_chain")
         self.assertEqual(resolved["candidate_routes"], ["primary", "fallback"])
 
+        client.providers[0]["models"].append("override-model")
+        budget = client.get_prompt_budget(requested_provider_route="primary", requested_model="override-model")
+        self.assertEqual(budget["candidate_models"], ["override-model", "small-model"])
+
     def setUp(self):
         self._provider_chain_patch = patch.object(
             llm_client.user_config,
@@ -100,6 +104,66 @@ class LLMClientTests(unittest.TestCase):
         )
 
         self.assertEqual(client.providers[0]["model"], "gpt-5.2")
+
+    def test_prompt_warning_uses_only_the_actual_route_and_exact_model_limits(self):
+        client = self._make_client(discovered_models=[
+            {"id": "large", "max_model_len": 1_000_000},
+            {"id": "small", "context_length": 128_000, "max_input_tokens": 96_000},
+            {"id": "no-info", "max_output_tokens": 1024, "max_model_len": True},
+        ])
+        client.model_parameter_config = {}
+        primary = client.providers[0]
+        secondary = client.providers[1]
+        secondary["context_window_tokens"] = 400_000
+        secondary["max_output_tokens"] = 64_000
+        limit = client.get_prompt_warning_limit
+        with patch.object(llm_client.requests, "get", side_effect=AssertionError("unexpected discovery")):
+            self.assertEqual(limit(provider_route=primary["route"], model="large"), 1_000_000)
+            self.assertEqual(limit(provider_route=primary["route"], model="small"), 96_000)
+            self.assertEqual(limit(provider_route=secondary["route"], model="large"), 400_000)
+            self.assertIsNone(limit(provider_route=primary["route"], model="no-info"))
+            self.assertIsNone(limit(provider_route=primary["route"], model="pro/large"))
+            self.assertIsNone(limit(provider_route=None, model="large"))
+            self.assertIsNone(limit(provider_route=secondary["route"], model=None))
+
+    def test_deepseek_models_context_window_drives_action_plan_warning(self):
+        from src.scripts.run_prompt import _build_prompt_context_limit_metadata
+
+        model = "deepseek-flash"
+        for fields, expected_limit in (
+            ({"context_window": 1_048_576}, 1_048_576),
+            ({"context_window": 1_048_576, "context_length": 200_000}, 200_000),
+            ({"context_window": 200_000, "context_length": 1_048_576}, 200_000),
+        ):
+            with self.subTest(fields=fields):
+                client = self._make_client(discovered_models=[
+                    {"id": model, "max_output_tokens": 393_216, **fields},
+                ])
+                client.model_parameter_config = {}
+                route = client.providers[0]["route"]
+                self.assertEqual(client.providers[0]["model_token_limits"][model], {
+                    "context_window_tokens": expected_limit,
+                })
+                metadata = _build_prompt_context_limit_metadata(
+                    client=client, model=model, provider_route=route, prompt_tokens=252_507,
+                )
+                self.assertEqual(metadata["prompt_token_limit"], expected_limit)
+                self.assertEqual(metadata["prompt_token_limit_source"], "provider_model")
+                self.assertEqual(metadata["prompt_context_warning"] is not None, 252_507 > expected_limit)
+
+    def test_prompt_warning_reserves_requested_output_only_from_a_context_window(self):
+        client = self._make_client(discovered_models=[
+            {"id": "small", "max_input_tokens": 98_000, "context_length": 128_000},
+            {"id": "input-only", "metadata": {"max_input_tokens": 50_000}},
+        ])
+        client.model_parameter_config = {"model_profiles": {"*": {"max_tokens": 16_000}}}
+        primary = client.providers[0]
+        limit = client.get_prompt_warning_limit
+        self.assertEqual(limit(provider_route=primary["route"], model="input-only"), 50_000)
+        primary["context_window_tokens"] = 100_000
+        self.assertEqual(limit(provider_route=primary["route"], model="small"), 84_000)
+        # Never subtract a reply allowance from an input-only limit a second time.
+        self.assertEqual(limit(provider_route=primary["route"], model="input-only"), 50_000)
 
     def test_primary_provider_prefers_base_model_over_mini_variant_for_same_version(self):
         client = self._make_client(

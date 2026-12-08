@@ -152,6 +152,15 @@ def _provider_entry_schema() -> dict[str, Any]:
                 "type": "object", "description": "Discovered supported parameters by model; null means unknown, [] means none.",
                 "additionalProperties": {"type": ["array", "null"], "items": {"type": "string"}},
             },
+            "model_token_limits": {
+                "type": "object", "description": "Advertised token limits keyed by exact model ID on this provider.",
+                "additionalProperties": {
+                    "type": "object", "additionalProperties": False, "properties": {
+                        "max_input_tokens": _integer("Input-only limit, excluding the reply.", minimum=1),
+                        "context_window_tokens": _integer("Total input and output context window.", minimum=1),
+                    },
+                },
+            },
         },
     }
 
@@ -385,6 +394,18 @@ OPERATIONS: tuple[Operation, ...] = (
         path="/api/v1/system/statistics",
         input_schema=_EMPTY,
         output_kind="json",
+    ),
+    Operation(
+        name="system.activity_timeline.read",
+        description="Read completed diary ranges, explicit diary moments, and filename-based presence for a local date.",
+        method="GET",
+        path="/api/v1/system/activity-timeline",
+        input_schema=_object_schema({"date": {
+            "type": "string", "format": "date", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Local calendar date (YYYY-MM-DD), not later than today. Defaults to today.",
+        }}),
+        output_kind="json",
+        sensitive=True,
     ),
     Operation(
         name="system.detection.toggle",

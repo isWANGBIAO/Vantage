@@ -70,7 +70,13 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 
 默认行动计划输入使用自适应前缀布局，不再按固定“最近一天/七天”判定稳定性。Markdown、Time 单日与财务单条记录按实际指纹变化保留稳定区/易变区；修改和新增进入尾部，至少三次独立观测且 24 小时未修改后才允许批量归档，归档批次至少间隔 24 小时。状态保存在已配置 history/cache-layout 下的私有 JSON，仅有指纹、排列、计数和时间，不存提示词正文。动态统计、当前时间、源顺序映射放尾部；源数据完整、最新、无旧值补丁。超预算必须报错，不得静默省略历史行。第二轮原样继承第一轮全部消息和完整回答。首次新布局需要预热，实际命中率以 provider 返回的 hit/miss tokens 为准，不承诺固定百分比。实现与验证见 docs/adaptive-prompt-cache.md；财务独立生成入口暂保留原显式格式。
 
+行动计划的输入告警按每次模型请求计算（包括重试），不累计两轮用量。优先使用实际服务和模型明确提供的限制，未知时仅标作“超过 Vantage 建议值”；旧历史不套用今天的服务配置。这是用量提示，不改变生成前的预算检查或备用服务顺序。
+
 ## 用户可见操作映射
+
+仪表盘的活动时间轴位于时钟卡片与媒体卡片之间，按本地日历日显示 00:00–24:00。默认跟随今天；可通过日期选择器、前后一天按钮或在日期上滚动滚轮回看，再一键回到今天。只有今天显示当前时刻线。`system.activity_timeline.read` 的可选 `date` 同时选择日记和在位记录的日期，不改变系统时钟。日记读取 Time.xlsx「记录」页临时副本：在选中日期行按明确时刻识别活动，包括「洗澡」等独立活动列。有明确起止的画成紫色区段，跨午夜只画所选日的部分；单个时刻画成紫点，不推算时长。悬停或聚焦可查看活动名称和时间；时长、配速、含义不明的数字不绘制。无记录与文件暂不可读分别显示；不读取账号页、不写原表、不调用模型。
+
+同一条轴绿色是在位采集证据，紫色仍是 Excel 活动。绿色只读取已配置的自动截图和摄像头照片目录中所选日期标准文件名的时间戳，不打开图片、不重新识别、不新增采集或独立在位记录。多屏与两类文件按分钟去重，同分钟优先自动截图；相邻样本的实际时间差不超过 3 分钟就合为一段，超过则断开。这是基于采集时间的区间估算；单个样本画点，不显示时长。重叠时可同时查看活动与在位详情，即使 Excel 暂不可读也不影响绿色标记。
 
 设置→通用→中文字体通过同一settings.json的`chinese_font_family`保存，默认`microsoft-yahei`，可选`noto-sans-sc`、`microsoft-jhenghei`、`pingfang-sc`。字体选择独立于显示语言；成功保存后统一更新正文、标题、控件、代码/日志、Never Stop Shadow DOM及ECharts Canvas/HTML提示框，重开后保留。只使用本机字体，不下载或打包字体；所选字体缺失时明确后备到微软雅黑、苹方及系统字体。正常英文/数字保留Inter、Segoe UI或Consolas优先级。
 
@@ -79,6 +85,8 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 图表页的蛙泳趋势与跑步共用 Time.xlsx 的只读临时副本，优先读取「记录」页的「运动」列。仅纳入明确标为蛙泳的记录；距离统一为米，配速统一为每 100 米，未记录配速时仅用同一次的距离和用时换算，心率不估算。HRC 用同一场的游速除以心率（m/beat），缺少配速或心率时留空。多轴折线按场次等距排列，同一天的多场依原记录顺序各占一列。
 
 图表页「行为与训练」的跑步卡片在蛙泳之前，包含总览、跑姿结构、HRC 趋势三个视图。总览的 HRC 复用后端已有数据，与蛙泳同为紫色虚线；步频、步幅摘要可直接看到，有需要再切到详情。各视图保留自己的缩放，后端图表 ID、数据来源和计算口径不变。
+
+资产与消费图保留按快照日期绘制的资产折线。消费按记账日期归入自然月，同月各期实际消费相加，在独立右轴画折线，每月一个点，不累加日均值，也不把跨月期间的金额假摊到每天。月份无记录或有缺失金额时断线，不补零；本月只统计已记录部分，预测不计入月消费。
 
 开销表的 AI Shopping Ideas / AI 购物推荐跟随界面语言。按语言分别读写缓存；可见页面切换语言后，优先加载目标语言缓存，缺失时沿用原有生成流程，新结果返回前保留并标记上一批。模型生成的商品名称与理由等正文随语言变化，分类 ID 和已隐藏记录不变。其他页预加载开销表不会自动触发购物推荐生成。
 
@@ -112,6 +120,7 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 | 显式取消任务 | action_plan.jobs.cancel | vantage action-plan jobs cancel |
 | 后端调度状态 | action_plan.scheduler.read | vantage action-plan scheduler read |
 | 服务与相机状态 | system.status.read | vantage system status read |
+| 今日活动与已确认在位时段（本地只读） | system.activity_timeline.read | vantage system activity-timeline read |
 | CPU、内存、磁盘及媒体存储统计 | system.statistics.read | vantage system statistics read |
 | 相机检测框显示切换 | system.detection.toggle | vantage system detection toggle |
 | 在系统文件管理器打开照片/截图目录 | system.media.open_folder | vantage system media open-folder |

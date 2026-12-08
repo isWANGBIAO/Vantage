@@ -41,6 +41,7 @@ def settings_http(tmp_path, monkeypatch):
     {"provider_config": {"providers": {"primary": {"enabled": "false"}}}},
     {"provider_config": {"providers": {"primary": {"api_key": 123}}}},
     {"provider_config": {"providers": {"primary": {"context_window_tokens": True}}}},
+    {"provider_config": {"providers": {"primary": {"model_token_limits": {"model": {"max_input_tokens": True}}}}}},
     {"provider_config": {"providers": {"primary": {"max_output_tokens": 0}}}},
     {"provider_config": {"providers": {"primary": {"type": "unsupported"}}}},
     {"provider_config": {"providers": {"primary": {"models": [None]}}}},
@@ -139,6 +140,32 @@ def test_changing_provider_destination_does_not_inherit_cached_capabilities(sett
     }}}})
     assert moved.status_code == 200, moved.text
     assert moved.json()["provider"]["providers"]["primary"]["model_capabilities"] == {}
+
+
+@pytest.mark.parametrize("update", [
+    {"api_key": "changed-key"},
+    {"api_key": "synthetic-key", "base_url": "https://elsewhere.invalid/v1"},
+])
+def test_discovered_input_limits_survive_settings_roundtrip_until_endpoint_or_key_changes(settings_http, monkeypatch, update):
+    http, _root = settings_http
+    monkeypatch.setattr(Config, "load_env", lambda: None)
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b'{"data":[{"id":"synthetic","context_length":700000,"max_input_tokens":600000}]}'
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
+    discovered = LLMClient.discover_models_for_config(route="primary", base_url="https://example.invalid/v1", api_key="synthetic-key")
+    limits = {"synthetic": {"context_window_tokens": 700_000, "max_input_tokens": 600_000}}
+    assert discovered["model_token_limits"] == limits
+    updated = http.put("/api/v1/settings", json={"provider_config": {"providers": {"primary": {
+        "enabled": True, "model": "synthetic", "models": discovered["models"], "model_token_limits": limits,
+    }}}})
+    assert updated.status_code == 200, updated.text
+    assert http.get("/api/v1/settings").json()["provider"]["providers"]["primary"]["model_token_limits"] == limits
+    monkeypatch.setattr(requests, "get", lambda *a, **kw: pytest.fail("no extra lookup"))
+    assert LLMClient().get_prompt_warning_limit(provider_route="primary", model="synthetic") == 600_000
+    moved = http.put("/api/v1/settings", json={"provider_config": {"providers": {"primary": update}}})
+    assert moved.status_code == 200, moved.text
+    assert LLMClient().get_prompt_warning_limit(provider_route="primary", model="synthetic") is None
 
 
 def test_inherited_provider_metadata_uses_backend_priority_with_integer_routes(settings_http):

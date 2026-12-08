@@ -346,6 +346,35 @@ class ActionPlanRequestStatsTests(unittest.TestCase):
         self.assertTrue(stats["prompt_token_limit_exceeded"])
         self.assertEqual(stats["prompt_context_warning"]["limit"], 250000)
         self.assertEqual(stats["prompt_context_warning"]["prompt_tokens"], 250001)
+        self.assertEqual(stats["prompt_token_limit_source"], "vantage_recommendation")
+
+    def test_retry_checks_single_inputs_against_actual_serving_routes(self):
+        for backup_limit in (140000, 139999):
+            with self.subTest(backup_limit=backup_limit):
+                client = _CapturingLLMClient([
+                    {"content": "", "model": "A", "provider_route": "primary",
+                     "usage": {"prompt_tokens": 150000}},
+                    {"content": "done", "model": "B", "provider_route": "backup",
+                     "usage": {"prompt_tokens": 140000}},
+                ])
+                client.get_prompt_warning_limit = lambda *, model, provider_route: {
+                    ("A", "primary"): 400000, ("B", "backup"): backup_limit,
+                }[(model, provider_route)]
+                result, _ = run_prompt.run_action_plan_round(
+                    client=client, messages=[{"role": "user", "content": "test"}],
+                    section="plan", model_override="A", provider_route="primary",
+                    service_tier=None, emit_start_before_first_attempt=False, emit=lambda _: None,
+                )
+                stats = run_prompt.build_action_plan_request_stats("plan", result)
+                self.assertEqual(stats["prompt_tokens"], 290000)
+                self.assertEqual(stats["prompt_token_limit"], backup_limit)
+                self.assertEqual(stats["prompt_token_limit_source"], "provider_model")
+                warning = stats["prompt_context_warning"]
+                if backup_limit == 140000:
+                    self.assertIsNone(warning)
+                else:
+                    self.assertEqual((warning["provider_route"], warning["model"]), ("backup", "B"))
+                    self.assertEqual(warning["observed_prompt_tokens"], 140000)
 
 
 class RunPromptTests(unittest.TestCase):

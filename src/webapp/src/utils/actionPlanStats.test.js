@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as actionPlanStats from './actionPlanStats.js';
+import { translate } from './displayCopy.js';
 
 import {
   computeDisplayedDurationSeconds,
@@ -169,9 +170,61 @@ test('getActionPlanPromptContextWarning reports the largest per-request prompt o
 
   assert.deepEqual(warning, {
     limit: 250000,
+    knownLimit: false,
+    routeLabel: null,
     observedPromptTokens: 260793,
     estimated: false,
   });
+});
+
+test('legacy records warn about the recommendation, not a proxy or model limit', () => {
+  const legacy = getActionPlanPromptContextWarning({
+    requests: [{ section: 'plan', prompt_tokens: 250001 }],
+  });
+  for (const lang of ['zh-CN', 'en-US']) {
+    const { title, message } = actionPlanStats.formatPromptContextWarning(legacy, translate.bind(null, lang));
+    assert.equal(title, lang === 'zh-CN' ? '超过 Vantage 建议值' : 'Prompt exceeds the Vantage recommendation');
+    assert.match(message, /250,001/);
+    assert.match(message, /250,000/);
+    assert.doesNotMatch(message, /GPT|proxy|反代|代理|EOF/i);
+  }
+});
+
+test('the actual attempt selects its model, service and threshold, not a requested model or a larger retry total', () => {
+  const stats = { requests: [{
+    section: 'analysis', model: 'large', provider_route: 'local', prompt_tokens: 600000,
+    prompt_token_limit_source: 'provider_model', prompt_token_limit: 1000000,
+  }, {
+    section: 'plan', model: 'final-model', provider_route: 'final-route', attempts: 2,
+    requested_model: 'large', requested_provider_route: 'local',
+    prompt_tokens: 190000, prompt_token_limit_exceeded: true,
+    prompt_context_warning: {
+      model: 'small', provider_route: 'remote', limit: 64000, limit_source: 'provider_model',
+      prompt_tokens: null, estimated_prompt_tokens: 65000, observed_prompt_tokens: 65000,
+    },
+  }] };
+  const notice = getActionPlanPromptContextWarning(stats);
+  assert.deepEqual(notice, {
+    knownLimit: true, limit: 64000, observedPromptTokens: 65000, routeLabel: 'small | remote', estimated: true,
+  });
+  for (const lang of ['en-US', 'zh-CN']) {
+    const { title, message } = actionPlanStats.formatPromptContextWarning(notice, translate.bind(null, lang));
+    assert.match(title, /input limit|模型输入上限/);
+    assert.match(message, /estimated 65,000|约 65,000/);
+    assert.match(message, /64,000/);
+    assert.doesNotMatch(message, /GPT|proxy|反代|代理|EOF/i);
+  }
+});
+
+test('history without per-attempt evidence never treats a total as one prompt', () => {
+  assert.equal(getActionPlanPromptContextWarning({prompt_tokens: 500000}), null);
+  const legacyRetry = { attempts: 2, prompt_tokens: 300000, prompt_token_limit_exceeded: true,
+    prompt_context_warning: { prompt_tokens: 300000, observed_prompt_tokens: 300000, limit: 250000 } };
+  assert.equal(getActionPlanPromptContextWarning({requests: [legacyRetry]}), null);
+  assert.equal(getActionPlanPromptContextWarning({requests: [{
+    attempts: 2, prompt_tokens: 300000, prompt_token_limit: 100000,
+    prompt_token_limit_source: 'provider_model', prompt_token_limit_exceeded: false,
+  }]}), null);
 });
 
 test('getActionPlanRoundStats treats completed calls without usage as unrecorded instead of zero', () => {

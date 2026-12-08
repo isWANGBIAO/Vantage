@@ -20,7 +20,7 @@ import {
   formatActionPlanCacheBreakdown,
   formatActionPlanSpeed,
   formatActionPlanTokenBreakdown,
-  formatCompactTokenValue,
+  formatPromptContextWarning,
   formatSecondsValue,
   formatThinkingTitleWithDuration,
   formatPoweredByLabel,
@@ -863,6 +863,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
     selectedModelOption?.reasoning_tiers,
   );
   const promptContextWarning = getActionPlanPromptContextWarning(stats);
+  const contextNotice = promptContextWarning && formatPromptContextWarning(promptContextWarning, t);
 
   return (
     <div
@@ -1069,19 +1070,12 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         </div>
       )}
 
-      {promptContextWarning && (
+      {contextNotice && (
         <div className="action-plan-context-warning" role="alert">
           <AlertTriangle size={18} />
           <div>
-            <strong>{t('action_plan.context_limit.title')}</strong>
-            <span>
-              {t(promptContextWarning.estimated
-                ? 'action_plan.context_limit.estimated_message'
-                : 'action_plan.context_limit.message', {
-                tokens: formatCompactTokenValue(promptContextWarning.observedPromptTokens),
-                limit: formatCompactTokenValue(promptContextWarning.limit),
-              })}
-            </span>
+            <strong>{contextNotice.title}{promptContextWarning.routeLabel && ` · ${promptContextWarning.routeLabel}`}</strong>
+            <span>{contextNotice.message}</span>
           </div>
         </div>
       )}

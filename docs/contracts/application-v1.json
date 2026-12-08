@@ -1692,6 +1692,24 @@
               ],
               "default": null,
               "title": "Model Capabilities"
+            },
+            "model_token_limits": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Model Token Limits"
             }
           },
           "required": [
@@ -3449,6 +3467,26 @@
                       ],
                       "items": {
                         "type": "string"
+                      }
+                    }
+                  },
+                  "model_token_limits": {
+                    "type": "object",
+                    "description": "Advertised token limits keyed by exact model ID on this provider.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "max_input_tokens": {
+                          "type": "integer",
+                          "description": "Input-only limit, excluding the reply.",
+                          "minimum": 1
+                        },
+                        "context_window_tokens": {
+                          "type": "integer",
+                          "description": "Total input and output context window.",
+                          "minimum": 1
+                        }
                       }
                     }
                   }

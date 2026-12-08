@@ -117,6 +117,7 @@ class MaskedProvider(ExtensibleModel):
     context_window_tokens: int | None = None
     max_output_tokens: int | None = None
     model_capabilities: dict[str, list[str] | None] | None = None
+    model_token_limits: dict[str, dict[str, int]] | None = None
 
 
 class ModelProfile(ExtensibleModel):

@@ -32,6 +32,8 @@ const ENGLISH_TEXT = {
     'Plot each interval on its actual date, with separate axes for the two rhythms so long gaps do not flatten short intervals.',
   '资产与支出': 'Assets and Spending',
   '资产与消费': 'Assets and Consumption',
+  '资产按原记录日期画线；月消费按记账月份连成折线，使用右轴。本月仅计已记录金额，缺失不补零。':
+    'Assets are plotted on their recorded dates. The right-axis line shows spending by booking month. This month includes only recorded amounts; missing months break the line.',
   '把总资产、分账户资产和实际消费、日均消费放进同一张可筛选图，而不是只看一张静态资金曲线。':
     'Combine total assets, account-level assets, actual consumption, and daily consumption into one filterable chart instead of one static balance curve.',
   '把总资产、分账户资产和日均支出放进同一张可筛选图，而不是只看一张静态资金曲线。':
@@ -95,6 +97,8 @@ const ENGLISH_TEXT = {
   '性生活间隔（天）': 'Sex Interval (days)',
   '自慰间隔（天）': 'Masturbation Interval (days)',
   '资产 (元)': 'Assets (RMB)',
+  '月消费 (元)': 'Monthly Spending (RMB)',
+  '月消费': 'Monthly Spending',
   '资产 / 消费 (元)': 'Assets / Consumption (RMB)',
   '日均支出 (元/天)': 'Daily Spending (RMB/day)',
   '日均消费 (元/天)': 'Daily Consumption (RMB/day)',
@@ -140,6 +144,8 @@ const ENGLISH_TEXT = {
   '性生活平均间隔': 'Average Sex Interval',
   '自慰平均间隔': 'Average Masturbation Interval',
   '最新总资产': 'Latest Total Assets',
+  '最新月消费': 'Latest Monthly Spending',
+  '本月已记录消费': 'Spending Recorded This Month',
   '最新日均支出': 'Latest Daily Spending',
   '最新实际消费': 'Latest Actual Consumption',
   '最新日均消费': 'Latest Daily Consumption',

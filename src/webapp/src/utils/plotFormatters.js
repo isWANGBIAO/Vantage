@@ -225,8 +225,12 @@ function balanceTooltipFormatter(params, language = 'zh-CN') {
       const marker = param.marker || '•';
       const seriesName = localizePlotText(param.seriesName || '', language);
       const rawValue = Array.isArray(param.value) ? param.value[param.value.length - 1] : param.value;
-      const value = formatBySeriesName(seriesName, rawValue, language);
-      const output = [`${marker} ${seriesName}: ${value}`];
+      // Both series are lines, but only spending is a whole booking month's amount.
+      const isMonthlySpending = param.seriesId === 'monthly-spending' || seriesName === localizePlotText('月消费', language);
+      const bookingMonth = isMonthlySpending && Array.isArray(param.value)
+        ? /^(\d{4}-\d{2})-\d{2}(?:$|T)/.exec(String(param.value[0]))?.[1] : null;
+      const label = bookingMonth ? `${seriesName} (${bookingMonth})` : seriesName;
+      const output = [`${marker} ${label}: ${formatCurrency(rawValue)}`];
       const monthlyIncome = getPointMonthlyIncome(param);
 
       if (monthlyIncome !== null) {
