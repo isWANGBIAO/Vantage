@@ -148,6 +148,7 @@ def _masked_settings_payload():
                 "context_window_tokens",
                 "max_output_tokens",
                 "model_capabilities",
+                "model_token_limits",
             )
             if key in entry
         }
@@ -217,6 +218,11 @@ def _prepare_provider_configuration(payload, current_provider):
                 submitted_entry.get("api_key"), entry.get("base_url", ""),
                 old_entry.get("api_key", ""), old_entry.get("base_url", ""),
             )
+            if "model_token_limits" not in submitted_entry and "model_token_limits" in old_entry and (
+                entry["api_key"] != old_entry.get("api_key", "")
+                or _provider_destination(entry.get("base_url", "")) != _provider_destination(old_entry.get("base_url", ""))
+            ):
+                entry["model_token_limits"] = {}
             merged_providers[route] = entry
         submitted["providers"] = merged_providers
         return submitted

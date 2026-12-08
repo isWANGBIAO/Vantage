@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { buildChartOption, formatSummaryValue } from './plotFormatters.js';
 import { localizePlotChart, localizePlotWarnings } from './plotLocalization.js';
+import { translate } from './displayCopy.js';
 
 test('sleep recent-record summaries are distinct from all-history reference means', () => {
   const chart = localizePlotChart({ id: 'sleep-schedule', summary: [
@@ -28,6 +29,47 @@ test('balance chart localizes actual and daily consumption metadata', () => {
   assert.equal(chart.option.yAxis[0].name, 'Assets / Consumption (RMB)');
   assert.equal(chart.option.yAxis[1].name, 'Daily Consumption (RMB/day)');
   assert.deepEqual(chart.option.series.map((item) => item.name), ['Actual Consumption', 'Daily Consumption']);
+});
+
+test('expense chart presents monthly spending separately from dated asset snapshots in both languages', () => {
+  const description = '资产按原记录日期画线；月消费按记账月份连成折线，使用右轴。本月仅计已记录金额，缺失不补零。';
+  for (const [language, seriesName] of [['en-US', 'Monthly Spending'], ['zh-CN', '月消费']]) {
+    const chart = {
+      id: 'balance',
+      description,
+      summary: [{ label: '本月已记录消费', value: '2026-03 · ¥60' }, { label: '最新月消费', value: '2026-02 · ¥120' }],
+      option: {
+        xAxis: { type: 'time' },
+        yAxis: [{ name: '资产 (元)' }, { name: '月消费 (元)' }],
+        series: [{ id: 'monthly-spending', name: '月消费', type: 'line', yAxisIndex: 1, connectNulls: false, data: [['2026-01-15', 0], ['2026-02-28', null], ['2026-03-23', 60]] }],
+      },
+    };
+    const local = localizePlotChart(chart, language);
+    assert.equal(local.description, translate(language, 'expense.balance_chart_description'));
+    if (language === 'en-US') {
+      assert.match(local.description, /booking month/);
+      assert.equal(local.option.yAxis[1].name, 'Monthly Spending (RMB)');
+      assert.deepEqual(local.summary.map(({ label }) => label), ['Spending Recorded This Month', 'Latest Monthly Spending']);
+    }
+    const option = buildChartOption(chart, 'light', language);
+    const [monthly] = option.series;
+    assert.equal(monthly.name, seriesName);
+    assert.equal(monthly.type, 'line');
+    assert.equal(monthly.connectNulls, false);
+    assert.equal(monthly.yAxisIndex, 1);
+    for (const [month, amount, label] of [['01', 0, '¥0'], ['02', null, '--'], ['03', 60, '¥60']]) {
+      const value = monthly.data.find(([day]) => day.slice(5, 7) === month);
+      assert.equal(value[1], amount);
+      const html = option.tooltip.formatter([{ seriesName, seriesType: 'line', value }]);
+      assert.ok(html.includes(`${seriesName} (2026-${month}): ${label}`));
+      const stableIdHtml = option.tooltip.formatter([
+        { seriesId: monthly.id, seriesName: 'Custom label', seriesType: 'line', value },
+        { seriesName: 'Asset', seriesType: 'line', value },
+      ]);
+      assert.ok(stableIdHtml.includes(`Custom label (2026-${month}): ${label}`));
+      assert.ok(stableIdHtml.includes(`Asset: ${label}`));
+    }
+  }
 });
 
 test('breaststroke localizes the chart, its summary, and its empty state', () => {

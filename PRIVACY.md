@@ -31,6 +31,12 @@ Grant camera, screen recording, and location permissions only if you want those
 features. Disable or avoid those workflows if you do not want media or location
 metadata stored locally.
 
+The dashboard's presence overlay derives today's marks from timestamps in
+existing automatic screenshot and camera photo filenames in the configured
+local capture directories. It does not open the images, add capture or
+identification, maintain a separate presence log, or send the evidence to an
+external service.
+
 ## Deleting Data
 
 Delete runtime data from the configured Vantage user-data directory. Also check

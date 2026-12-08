@@ -210,7 +210,10 @@ test('displayCopy includes Action Plan context limit warning labels in both lang
   for (const key of [
     'action_plan.context_limit.title',
     'action_plan.context_limit.message',
-    'action_plan.context_limit.estimated_message',
+    'action_plan.recommendation.title',
+    'action_plan.recommendation.message',
+    'action_plan.input.estimated',
+    'action_plan.input.recorded',
   ]) {
     assert.ok(DISPLAY_COPY['en-US'][key], `${key} should exist in English copy`);
     assert.ok(DISPLAY_COPY['zh-CN'][key], `${key} should exist in Chinese copy`);

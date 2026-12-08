@@ -99,7 +99,7 @@ def test_real_workbooks_revalidate_old_rows_and_do_not_write_sources(tmp_path, m
             assert fingerprints() == edited
 
             balance_path = tmp_path / "Balance Sheet.xlsx"
-            _edit(balance_path, "日均消费", 90)
+            _edit(balance_path, "实际消费", 90)
             edited = fingerprints()
             third = (await client.get("/api/v1/plots/data", params={"known_revision": second["source_revision"]})).json()
             assert third["source_revision"] != second["source_revision"]

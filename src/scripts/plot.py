@@ -1258,16 +1258,43 @@ def build_balance_sheet_forecast_series(data_frame, as_of=None, include_anchor=F
     return pd.DataFrame(rows, columns=columns)
 
 
+def build_monthly_balance_spending(data_frame, as_of=None):
+    """Sum actual period spend in the month of its posting, not by invented daily dates."""
+    columns = ["日期", "月消费"]
+    empty = pd.DataFrame(columns=columns)
+    cutoff = pd.Timestamp(as_of).normalize() if as_of is not None else pd.Timestamp.today().normalize()
+    frame = filter_balance_sheet_actuals(data_frame, as_of=cutoff.date())
+    if frame is None or frame.empty:
+        return empty
+    date_col = _find_balance_column(frame, ["日期", "date"])
+    # Never substitute gross period expenses row-by-row for a missing net value.
+    # Old workbooks without the newer field can still use the legacy period column.
+    spend_col = _find_balance_column(frame, ["实际消费", "期间支出", "预测/实际支出"])
+    if date_col is None or spend_col is None:
+        return empty
+    days = pd.to_datetime(frame[date_col], errors="coerce", format="mixed").dt.normalize()
+    spend = pd.to_numeric(frame[spend_col], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    entries = pd.DataFrame({"日期": days, "月消费": spend})
+    entries = entries.loc[days.notna() & (days <= cutoff)]
+    if entries.empty:
+        return empty
+    # A missing period makes that month's total unknown, not zero/a partial total.
+    months = entries.groupby(entries["日期"].dt.to_period("M"), sort=True)
+    result = months.agg({"日期": "max", "月消费": lambda values: values.sum(min_count=len(values))})
+    # Matplotlib and ECharts need a null sample to break the line across
+    # months with no snapshots. Keep real samples on their original dates.
+    result = result.reindex(pd.period_range(result.index.min(), result.index.max(), freq="M"))
+    result["日期"] = result["日期"].fillna(result.index.to_timestamp().to_series(index=result.index))
+    return result.reset_index(drop=True)
+
+
 def plot_balance_sheet(data_frame_balance, output_dir=None):
     actual_df = filter_balance_sheet_actuals(data_frame_balance).sort_values("日期")
     if actual_df.empty:
         raise ValueError("资产实际记录为空，无法绘图")
 
     date = actual_df["日期"]
-    daily_col = _find_balance_column(actual_df, ["日均消费", "日均支出", "日均开销", "日均成本"])
-    if daily_col is None:
-        raise ValueError("未找到日均消费字段")
-    day_average_expenditure = pd.to_numeric(actual_df[daily_col], errors="coerce")
+    monthly = build_monthly_balance_spending(actual_df)
 
     fig, ax1 = plt.subplots(figsize=get_figsize("balance"))
     balance_col = _find_balance_column(actual_df, ["现金及现金等价物+股票", "实际/预测期末现金+股票", "现金及现金等价物"])
@@ -1283,14 +1310,10 @@ def plot_balance_sheet(data_frame_balance, output_dir=None):
         markersize=8,
     )
     ax1.set_xlabel("日期")
-    ax1.set_ylabel("资产 / 消费 (元)", color=COLORS["blue"])
+    ax1.set_ylabel("资产 (元)", color=COLORS["blue"])
     ax1.tick_params(axis="y", labelcolor=COLORS["blue"])
     apply_axis_style(ax1)
     ax1.set_title("资产与消费趋势", color=COLORS["gray"], pad=16)
-    spend_col = _find_balance_column(actual_df, ["实际消费", "期间支出", "预测/实际支出"])
-    if spend_col is not None:
-        ax1.plot(date, pd.to_numeric(actual_df[spend_col], errors="coerce"),
-                 label="实际消费", color=COLORS["green"], linewidth=2.0)
 
     ax1.xaxis.set_major_locator(mdates.MonthLocator(interval=6))
     ax1.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
@@ -1309,16 +1332,15 @@ def plot_balance_sheet(data_frame_balance, output_dir=None):
         )
 
     ax2 = ax1.twinx()
-    ax2.plot(
-        date,
-        day_average_expenditure,
-        "-",
-        label="日均消费",
-        color=COLORS["orange"],
-        linewidth=2.0,
-        markersize=6,
-    )
-    ax2.set_ylabel("日均消费", color=COLORS["orange"])
+    if not monthly.empty:
+        current = monthly["日期"].dt.to_period("M") == pd.Timestamp.today().to_period("M")
+        ax2.plot(monthly["日期"], monthly["月消费"], "-o", markersize=3,
+                 label="月消费", color=COLORS["orange"])
+        partial = monthly.loc[current & monthly["月消费"].notna()]
+        if not partial.empty:
+            ax2.plot(partial["日期"], partial["月消费"], "o", markerfacecolor="white",
+                     label="本月截至记录日", color=COLORS["orange"])
+    ax2.set_ylabel("月消费 (元)", color=COLORS["orange"])
     ax2.tick_params(axis="y", labelcolor=COLORS["orange"])
 
     lines_1, labels_1 = ax1.get_legend_handles_labels()
