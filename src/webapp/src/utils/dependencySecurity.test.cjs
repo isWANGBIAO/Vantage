@@ -66,7 +66,7 @@ test('the lockfile does not contain unpatched sprintf-js', () => {
 test('production roots and the reviewed Electron builder toolchain remain unchanged', () => {
   const productionRoots = {
     echarts: '^6.1.0',
-    'echarts-for-react': '^3.0.2',
+    'echarts-for-react': '^3.1.0',
     'lucide-react': '^0.577.0',
     react: '^19.3.1',
     'react-dom': '^19.3.1',
