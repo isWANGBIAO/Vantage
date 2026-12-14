@@ -23,6 +23,15 @@ test("space toggles only outside editing, dialogs and repeated key events", () =
   ])
     assert.equal(canToggleWithSpace({ ...base, ...override }, false), false);
   assert.equal(canToggleWithSpace(base, true), false);
+  const retargeted = { ...base, target: { tagName: "DIV" } };
+  for (const control of [
+    { tagName: "BUTTON" },
+    { tagName: "SELECT" },
+    { tagName: "SPAN", closest: (selector) => selector.includes("[data-live-output]") },
+  ]) {
+    assert.equal(canToggleWithSpace({ ...retargeted, composedPath: () => [control, retargeted.target] }, false), false);
+  }
+  assert.equal(canToggleWithSpace({ ...retargeted, composedPath: () => [base.target, retargeted.target] }, false), true);
 });
 test("external changes cannot overwrite locally unsaved edits", () => {
   assert.deepEqual(

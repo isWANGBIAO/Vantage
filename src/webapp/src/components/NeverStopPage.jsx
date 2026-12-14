@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import NeverStopApp from '../../never-stop/ui/App.jsx';
 import neverStopStyles from '../../never-stop/ui/style.css?inline';
+import selectStyles from '../GlassSelect.css?inline';
 
 export default function NeverStopPage({ isVisible, openRequest }) {
   const [shadowRoot, setShadowRoot] = useState(null);
@@ -16,6 +17,7 @@ export default function NeverStopPage({ isVisible, openRequest }) {
       {shadowRoot && createPortal(
         <>
           <style>{neverStopStyles}</style>
+          <style>{selectStyles}</style>
           {bridgeAvailable ? (
             <NeverStopApp isVisible={isVisible} openRequest={openRequest} />
           ) : (

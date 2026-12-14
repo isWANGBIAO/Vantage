@@ -1,14 +1,9 @@
 import RuntimeDisplay from "./RuntimeDisplay.jsx";
 import LiveOutput from "./LiveOutput.jsx";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import ReactECharts from "echarts-for-react/lib/core";
-import * as echarts from "echarts/core";
-import { RadarChart } from "echarts/charts";
-import { RadarComponent } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
-echarts.use([RadarChart, RadarComponent, CanvasRenderer]);
+import ReactECharts from "../../src/utils/echarts.js";
 import {
   Infinity as InfinityIcon,
   Plus,
@@ -94,6 +89,7 @@ export default function App({ isVisible = true, openRequest }) {
     if (openRequest?.projectId) {
       setSelected(openRequest.projectId);
       setPanel(null);
+      setModal(null);
     }
   }, [openRequest]);
   const refresh = useCallback(async () => {
@@ -116,6 +112,7 @@ export default function App({ isVisible = true, openRequest }) {
       if (event?.selectedProjectId) {
         setSelected(event.selectedProjectId);
         setPanel(null);
+        setModal(null);
       }
       void refresh();
     });
@@ -188,9 +185,22 @@ export default function App({ isVisible = true, openRequest }) {
       setError(message(e));
     }
   };
+  const errorBanner = error && (
+    <div role="alert" className="banner">
+      <AlertCircle size={17} />
+      <span>{error}</span>
+      <button
+        className="icon"
+        aria-label="关闭提示"
+        onClick={() => setError("")}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  );
   return (
     <div className="app">
-      <aside className="sidebar" inert={panel || modal ? true : undefined}>
+      <aside className="sidebar">
         <div className="brand">
           <span className="brand-icon">
             <InfinityIcon size={26} />
@@ -204,6 +214,7 @@ export default function App({ isVisible = true, openRequest }) {
           <button
             className="icon"
             aria-label="添加项目"
+            aria-haspopup="dialog"
             onClick={() => setModal("add")}
           >
             <Plus size={17} />
@@ -238,15 +249,15 @@ export default function App({ isVisible = true, openRequest }) {
           )}
         </nav>
         <div className="sidebar-bottom">
-          <button onClick={() => openPanel("执行原则")}>
+          <button aria-haspopup="dialog" onClick={() => openPanel("执行原则")}>
             <Shield size={18} />
             执行原则{principlesDirty && <span>待保存</span>}
           </button>
-          <button onClick={() => openPanel("我的资源")}>
+          <button aria-haspopup="dialog" onClick={() => openPanel("我的资源")}>
             <Server size={18} />
             我的资源<span>{state.resources.length}</span>
           </button>
-          <button onClick={() => openPanel("设置")}>
+          <button aria-haspopup="dialog" onClick={() => openPanel("设置")}>
             <Settings size={18} />
             设置
           </button>
@@ -256,7 +267,7 @@ export default function App({ isVisible = true, openRequest }) {
           </p>
         </div>
       </aside>
-      <main inert={panel || modal ? true : undefined}>
+      <main>
         <header>
           <div className="breadcrumb">
             工作空间
@@ -268,19 +279,7 @@ export default function App({ isVisible = true, openRequest }) {
         {state.resourceWarnings?.map((warning, index) => (
           <div role="status" className="banner" key={`${index}:${warning}`}>{warning}</div>
         ))}
-        {error && (
-          <div role="alert" className="banner">
-            <AlertCircle size={17} />
-            <span>{error}</span>
-            <button
-              className="icon"
-              aria-label="关闭提示"
-              onClick={() => setError("")}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
+        {!panel && !modal && errorBanner}
         {project ? (
           <>
             <section className="project-heading">
@@ -293,6 +292,7 @@ export default function App({ isVisible = true, openRequest }) {
                   </p>
                   <button
                     className="directory-change"
+                    aria-haspopup="dialog"
                     aria-label="更改目录"
                     disabled={busy || !!draftDirty[project.id]}
                     title={
@@ -332,7 +332,6 @@ export default function App({ isVisible = true, openRequest }) {
                 <div className="radar">
                   {axes.length >= 3 ? (
                     <ReactECharts
-                      echarts={echarts}
                       style={{ height: 330, width: "100%" }}
                       option={{
                         animationDuration: 300,
@@ -457,7 +456,7 @@ export default function App({ isVisible = true, openRequest }) {
                 ["建议", Sparkles, "留给你的思考"],
                 ["执行原则", Shield, "每轮实际发送的原则"],
               ].map(([name, Icon, description]) => (
-                <button key={name} onClick={() => openPanel(name)}>
+                <button key={name} aria-haspopup="dialog" onClick={() => openPanel(name)}>
                   {React.createElement(Icon, { size: 21 })}
                   <strong>{name}</strong>
                   <small>{description}</small>
@@ -466,15 +465,16 @@ export default function App({ isVisible = true, openRequest }) {
               ))}
             </section>
             <footer>
-              <button onClick={() => setModal("reset")}>
+              <button aria-haspopup="dialog" onClick={() => setModal("reset")}>
                 <RotateCcw size={14} />
                 重置上下文
               </button>
-              <button onClick={() => setModal("stop")}>强制结束项目</button>
-              <button onClick={() => setModal("remove")}>移除项目</button>
+              <button aria-haspopup="dialog" onClick={() => setModal("stop")}>强制结束项目</button>
+              <button aria-haspopup="dialog" onClick={() => setModal("remove")}>移除项目</button>
               {project.error && (
                 <button
                   className="error-link"
+                  aria-haspopup="dialog"
                   onClick={() => openPanel("错误")}
                 >
                   <AlertCircle size={14} />
@@ -496,7 +496,7 @@ export default function App({ isVisible = true, openRequest }) {
               <br />
               让你随时看进展、调整方向、暂停工作。
             </p>
-            <button className="primary" onClick={() => setModal("add")}>
+            <button className="primary" aria-haspopup="dialog" onClick={() => setModal("add")}>
               <Plus size={18} />
               添加第一个项目
             </button>
@@ -504,50 +504,40 @@ export default function App({ isVisible = true, openRequest }) {
           </section>
         )}
       </main>
-      {panel && <div className="scrim" onClick={() => setPanel(null)} />}
       {state.projects.map((editorProject) => {
         const visible = panel === "目标" && selected === editorProject.id;
         return (
-          <div
+          <GlassDialog
             key={projectScopeKey(editorProject)}
-            className={`drawer ${visible ? "visible" : ""}`}
-            role={visible ? "dialog" : undefined}
-            aria-modal={visible ? true : undefined}
-            aria-label="目标"
-            inert={visible ? undefined : true}
+            visible={isVisible && visible}
+            title="目标"
+            close={() => setPanel(null)}
           >
-            <DrawerHead title="目标" close={() => setPanel(null)} />
+            {visible && errorBanner}
             <GoalEditor
               project={editorProject}
               visible={isVisible && visible}
               onDraftState={reportDraftState}
               onError={setError}
             />
-          </div>
+          </GlassDialog>
         );
       })}
-      <section
-        className={`drawer ${panel === "执行原则" ? "visible" : ""}`}
-        role={panel === "执行原则" ? "dialog" : undefined}
-        aria-modal={panel === "执行原则" ? true : undefined}
-        aria-label="执行原则"
-        inert={panel === "执行原则" ? undefined : true}
+      <GlassDialog
+        visible={isVisible && panel === "执行原则"}
+        title="执行原则"
+        close={() => setPanel(null)}
       >
-        <DrawerHead title="执行原则" close={() => setPanel(null)} />
+        {panel === "执行原则" && errorBanner}
         <PrinciplesEditor
           visible={isVisible && panel === "执行原则"}
           run={run}
           onDirty={setPrinciplesDirty}
         />
-      </section>
+      </GlassDialog>
       {panel && panel !== "目标" && panel !== "执行原则" && (
-        <section
-          className="drawer visible"
-          role="dialog"
-          aria-modal="true"
-          aria-label={panel}
-        >
-          <DrawerHead title={panel} close={() => setPanel(null)} />
+        <GlassDialog visible={isVisible} title={panel} close={() => setPanel(null)}>
+          {errorBanner}
           <div className="drawer-body">
             {panel === "进展" && (
               <ProgressView markdown={current.markdown} copy={copy} />
@@ -583,68 +573,58 @@ export default function App({ isVisible = true, openRequest }) {
               <Preferences settings={state.settings} run={run} />
             )}
           </div>
-        </section>
+        </GlassDialog>
       )}
-      {modal && (
-        <div className="modal-scrim">
-          <section
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={
-              modal === "add"
-                ? "添加项目"
-                : modal === "directory"
-                  ? "更改项目目录"
-                  : "项目操作"
-            }
-          >
-            <DrawerHead
-              title={
-                {
-                  add: "添加项目",
-                  reset: "重置上下文",
-                  remove: "移除项目",
-                  stop: "强制结束项目",
-                  directory: "更改项目目录",
-                }[modal]
-              }
-              close={() => setModal(null)}
+      {modal && (modal === "add" || project) && (
+        <GlassDialog
+          visible={isVisible}
+          className="modal"
+          title={{
+            add: "添加项目",
+            reset: "重置上下文",
+            remove: "移除项目",
+            stop: "强制结束项目",
+            directory: "更改项目目录",
+          }[modal]}
+          close={() => setModal(null)}
+        >
+          {errorBanner}
+          {modal === "add" ? (
+            <AddProject
+              run={run}
+              done={(id) => {
+                setSelected(id);
+                setModal(null);
+                setPanel("目标");
+              }}
             />
-            {modal === "add" ? (
-              <AddProject
-                run={run}
-                done={(id) => {
-                  setSelected(id);
-                  setModal(null);
-                  setPanel("目标");
-                }}
-              />
-            ) : modal === "directory" ? (
-              <ChangeDirectory
-                key={projectScopeKey(project)}
-                project={project}
-                run={run}
-                hasUnsaved={!!draftDirty[project.id]}
-                done={(warnings = []) => {
-                  setModal(null);
-                  setPanel(null);
-                  setError(
-                    warnings.length ? `目录已更改：${warnings.join("；")}` : "",
-                  );
-                }}
-              />
-            ) : (
-              <div className="modal-body">
-                <p>
-                  {modal === "reset"
-                    ? "下一次调用将使用全新会话。目标、代码和进展文件保留；暂停的项目仍保持暂停。"
-                    : modal === "remove"
-                      ? "停止本应用管理的执行并移除项目记录。项目目录与源文件会保留。"
-                      : "立即停止本项目续跑并中断受管理的执行。已保存文件保留；远端脱离会话的任务不在控制范围内。"}
-                </p>
+          ) : modal === "directory" ? (
+            <ChangeDirectory
+              key={projectScopeKey(project)}
+              project={project}
+              run={run}
+              hasUnsaved={!!draftDirty[project.id]}
+              done={(warnings = []) => {
+                setModal(null);
+                setPanel(null);
+                setError(
+                  warnings.length ? `目录已更改：${warnings.join("；")}` : "",
+                );
+              }}
+            />
+          ) : (
+            <div className="modal-body">
+              <p>
+                {modal === "reset"
+                  ? "下一次调用将使用全新会话。目标、代码和进展文件保留；暂停的项目仍保持暂停。"
+                  : modal === "remove"
+                    ? "停止本应用管理的执行并移除项目记录。项目目录与源文件会保留。"
+                    : "立即停止本项目续跑并中断受管理的执行。已保存文件保留；远端脱离会话的任务不在控制范围内。"}
+              </p>
+              <div className="confirm-actions">
+                <button onClick={() => setModal(null)}>取消</button>
                 <button
-                  className="primary"
+                  className={modal === "reset" ? "primary" : "destructive"}
                   disabled={busy}
                   onClick={() =>
                     run(
@@ -667,20 +647,56 @@ export default function App({ isVisible = true, openRequest }) {
                       : "结束"}
                 </button>
               </div>
-            )}
-          </section>
-        </div>
+            </div>
+          )}
+        </GlassDialog>
       )}
     </div>
   );
 }
-function DrawerHead({ title, close }) {
+function GlassDialog({ visible, title, close, className = "drawer", children }) {
+  const ref = useRef(null);
+  // A native modal makes the whole document inert, including Vantage outside
+  // the shadow root. Keep editors mounted so closing doesn't discard a draft.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [visible]);
   return (
-    <div className="drawer-head">
-      <h2>{title}</h2>
-      <button className="icon" aria-label={`关闭${title}`} onClick={close}>
-        <X size={20} />
-      </button>
+    <dialog
+      ref={ref}
+      className={className}
+      aria-label={title}
+      closedby={className === "drawer" ? "any" : "closerequest"}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <div className="drawer-head">
+        <h2>{title}</h2>
+        <button className="icon" aria-label={`关闭${title}`} onClick={close}>
+          <X size={20} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+function ViewSwitcher({ alternate, onChange, options }) {
+  return (
+    <div className="segmented" role="group" aria-label="显示方式">
+      {options.map((label, index) => (
+        <button
+          key={label}
+          aria-pressed={alternate === Boolean(index)}
+          onClick={() => onChange(Boolean(index))}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -795,21 +811,8 @@ function GoalEditor({ project, visible, onError, onDraftState }) {
   return (
     <>
       <div className="editor-tools">
-        <div className="segmented">
-          <button
-            className={!preview ? "selected" : ""}
-            onClick={() => setPreview(false)}
-          >
-            编辑
-          </button>
-          <button
-            className={preview ? "selected" : ""}
-            onClick={() => setPreview(true)}
-          >
-            预览
-          </button>
-        </div>
-        <span>{saveState}</span>
+        <ViewSwitcher alternate={preview} onChange={setPreview} options={["编辑", "预览"]} />
+        <span role="status">{saveState}</span>
         <button
           className="icon"
           aria-label="保存目标 Ctrl+S"
@@ -1007,10 +1010,7 @@ function PrinciplesEditor({ visible, run, onDirty }) {
         {notice && <p role="status">{notice}</p>}
       </div>
       <div className="editor-tools">
-        <div className="segmented">
-          <button className={!preview ? "selected" : ""} onClick={() => setPreview(false)}>编辑</button>
-          <button className={preview ? "selected" : ""} onClick={() => setPreview(true)}>预览</button>
-        </div>
+        <ViewSwitcher alternate={preview} onChange={setPreview} options={["编辑", "预览"]} />
         <span role="status">{saving ? "正在保存" : !ready ? "正在读取" : conflict ? "存在版本冲突" : dirty ? "未保存" : "已保存"}</span>
         <button disabled={!ready || saving} onClick={() => {
           edit(defaults.current);
@@ -1062,20 +1062,7 @@ function ProgressView({ markdown, copy }) {
   return (
     <>
       <div className="toolbar">
-        <div className="segmented">
-          <button
-            className={!raw ? "selected" : ""}
-            onClick={() => setRaw(false)}
-          >
-            阅读
-          </button>
-          <button
-            className={raw ? "selected" : ""}
-            onClick={() => setRaw(true)}
-          >
-            原文
-          </button>
-        </div>
+        <ViewSwitcher alternate={raw} onChange={setRaw} options={["阅读", "原文"]} />
         <button onClick={() => copy(markdown)}>
           <Copy size={15} />
           复制原文
@@ -1134,6 +1121,8 @@ function AddProject({ run, done }) {
       </label>
       <button
         className="text-button"
+        aria-expanded={!!discovery}
+        aria-controls={discovery ? "discovered-projects" : undefined}
         disabled={loading}
         onClick={async () => {
           setLoading(true);
@@ -1150,7 +1139,7 @@ function AddProject({ run, done }) {
         {loading ? "正在发现…" : "从本机 Agent 记录发现项目"}
       </button>
       {discovery && (
-        <div className="discovery">
+        <div className="discovery" id="discovered-projects">
           {discovery.projects?.map((p) => (
             <button
               key={`${p.root}:${p.source}`}
@@ -1197,7 +1186,18 @@ function Resources({ resources, project, run, onError }) {
     [form, setForm] = useState({}),
     [saving, setSaving] = useState(false),
     [importWarnings, setImportWarnings] = useState([]);
-  const edit = (r) => {
+  const editor = useRef(null);
+  const editTrigger = useRef(null);
+  useLayoutEffect(() => {
+    if (editing) {
+      editor.current.querySelector("input").focus();
+    } else {
+      editTrigger.current?.focus();
+      editTrigger.current = null;
+    }
+  }, [editing]);
+  const edit = (r, trigger) => {
+    editTrigger.current = trigger;
     setEditing(r?.id || "new");
     setForm(
       r
@@ -1220,7 +1220,11 @@ function Resources({ resources, project, run, onError }) {
         登记连接信息，再选择提供给当前项目的资源。连接与实验安排由 Agent 决定。
       </p>
       <div className="toolbar">
-        <button onClick={() => edit(null)}>
+        <button
+          aria-expanded={editing === "new"}
+          aria-controls={editing === "new" ? "resource-editor" : undefined}
+          onClick={(event) => edit(null, event.currentTarget)}
+        >
           <Plus size={16} />
           新增资源
         </button>
@@ -1250,7 +1254,11 @@ function Resources({ resources, project, run, onError }) {
                 {r.host}:{r.port || 22}
               </small>
             </span>
-            <button onClick={() => edit(r)}>编辑</button>
+            <button
+              aria-expanded={editing === r.id}
+              aria-controls={editing === r.id ? "resource-editor" : undefined}
+              onClick={(event) => edit(r, event.currentTarget)}
+            >编辑</button>
             <button
               aria-label={`删除资源 ${r.name}`}
               onClick={() =>
@@ -1284,6 +1292,8 @@ function Resources({ resources, project, run, onError }) {
       )}
       {editing && (
         <form
+          ref={editor}
+          id="resource-editor"
           className="resource-form"
           onSubmit={async (e) => {
             e.preventDefault();
@@ -1355,17 +1365,25 @@ function Resources({ resources, project, run, onError }) {
     </>
   );
 }
+const fallbackReminderTime = "18:00";
+const timeOptions = (count) =>
+  Array.from({ length: count }, (_, value) => String(value).padStart(2, "0"));
+const hours = timeOptions(24);
+const minutes = timeOptions(60);
+
 function Preferences({ settings, run }) {
-  const [form, setForm] = useState(settings),
+  const [notificationsEnabled, setNotificationsEnabled] = useState(!!settings.notificationsEnabled),
+    [[hour, minute], setTime] = useState(() => String(settings.notificationTime || fallbackReminderTime).split(":")),
     [notificationResult, setNotificationResult] = useState("");
+  const cleared = !hour && !minute;
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         run("settings.save", {
           settings: {
-            notificationsEnabled: !!form.notificationsEnabled,
-            notificationTime: form.notificationTime || "18:00",
+            notificationsEnabled,
+            notificationTime: cleared ? fallbackReminderTime : `${hour}:${minute}`,
           },
         }).catch(() => {});
       }}
@@ -1375,23 +1393,41 @@ function Preferences({ settings, run }) {
       <label className="check">
         <input
           type="checkbox"
-          checked={!!form.notificationsEnabled}
-          onChange={(e) =>
-            setForm({ ...form, notificationsEnabled: e.target.checked })
-          }
+          checked={notificationsEnabled}
+          onChange={(e) => setNotificationsEnabled(e.target.checked)}
         />
         启用系统通知
       </label>
-      <label>
-        提醒时刻
-        <input
-          type="time"
-          value={form.notificationTime || "18:00"}
-          onChange={(e) =>
-            setForm({ ...form, notificationTime: e.target.value })
-          }
-        />
-      </label>
+      <fieldset className="reminder-time">
+        <legend>提醒时刻</legend>
+        <div className="toolbar">
+          <div className="time-parts">
+            <select
+              aria-label="提醒小时"
+              value={hour}
+              required={!!minute}
+              onChange={(event) => setTime([event.target.value, minute])}
+            >
+              <option value="">时</option>
+              {hours.map((item) => <option key={item}>{item}</option>)}
+            </select>
+            <span aria-hidden="true">:</span>
+            <select
+              aria-label="提醒分钟"
+              value={minute}
+              required={!!hour}
+              onChange={(event) => setTime([hour, event.target.value])}
+            >
+              <option value="">分</option>
+              {minutes.map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </div>
+          <button type="button" disabled={cleared} onClick={() => setTime(["", ""])}>
+            清空
+          </button>
+        </div>
+        {cleared && <p role="status" className="hint">未选时刻，保存后按 {fallbackReminderTime} 提醒。</p>}
+      </fieldset>
       <button
         type="button"
         onClick={() =>

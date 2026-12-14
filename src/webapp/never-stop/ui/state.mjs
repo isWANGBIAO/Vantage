@@ -1,5 +1,6 @@
 export function canToggleWithSpace(event, modalOpen) {
-  const target = event.target;
+  // Window listeners see the shadow host as target, not the focused button.
+  const target = event.composedPath?.()[0] ?? event.target;
   return (
     (event.code === "Space" || event.key === " ") &&
     !event.repeat &&

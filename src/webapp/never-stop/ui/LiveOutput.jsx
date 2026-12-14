@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown,
   ChevronRight,
   Copy,
   ArrowDownToLine,
@@ -121,10 +120,10 @@ export default function LiveOutput({ project, invoke, status, isVisible = true }
         <button
           className="live-title"
           aria-expanded={expanded}
-          aria-controls={`live-${project.id}`}
+          aria-controls={expanded ? `live-${project.id}` : undefined}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          <ChevronRight size={16} className="live-disclosure" />
           <Terminal size={17} />
           <strong>实时运行</strong>
         </button>
@@ -140,6 +139,7 @@ export default function LiveOutput({ project, invoke, status, isVisible = true }
         {expanded && (
           <div className="live-actions">
             <button
+              aria-label="自动跟随"
               aria-pressed={following}
               onClick={() => setFollowing((value) => !value)}
               title={following ? "暂停自动跟随" : "跟随最新输出"}

@@ -8,6 +8,9 @@ const runtime = readFileSync(new URL('./RuntimeDisplay.jsx', import.meta.url), '
 
 test('shadow UI shares Vantage fonts and retains explicit YaHei standalone fallbacks', () => {
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /font-size:\s*[\d.]+px/);
+  assert.match(css, /:host\s*\{[^}]*font-size:\s*0\.875rem/);
+  assert.match(app, /import ReactECharts from "\.\.\/\.\.\/src\/utils\/echarts\.js"/);
   const families = [...css.matchAll(/font-family:\s*([^;]+);/g)].map((match) => match[1]);
   assert.equal(families.length, 6);
   assert.match(families[0], /^var\(--font-main,/);
@@ -25,6 +28,30 @@ test('Never Stop UI uses the unified Vantage bridge and explains one startup set
   assert.doesNotMatch(app, /独立 Demo|独立桌面入口/);
   assert.doesNotMatch(app, /checked=\{!!form\.launchAtLogin\}/);
   assert.match(app, /Vantage 设置/);
+});
+
+test('expanded panels share native modality and the host glass and motion policy', () => {
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  assert.equal((app.match(/<GlassDialog\b/g) || []).length, 4);
+  assert.match(app, /if \(!visible\) return;[\s\S]*dialog\.showModal\(\);\s*return \(\) => dialog\.close\(\);/);
+  assert.match(app, /closedby=\{className === "drawer" \? "any" : "closerequest"\}/);
+  assert.match(app, /onCancel=\{\(event\) => \{\s*event\.preventDefault\(\);\s*close\(\);/);
+  assert.doesNotMatch(app, /className="(?:modal-)?scrim"/);
+  assert.match(css, /dialog\s*\{[^}]*background: var\(--popover-fill\);[^}]*backdrop-filter: var\(--glass-filter\);/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.drawer\[open\]/);
+  assert.match(css, /\.segmented button\[aria-pressed="true"\]/);
+  assert.match(live, /aria-expanded=\{expanded\}/);
+});
+
+test('reminder dropdowns enforce complete 24-hour times or the existing clear fallback', () => {
+  assert.doesNotMatch(app, /type="time"/);
+  assert.match(app, /String\(value\)\.padStart\(2, "0"\)/);
+  assert.match(app, /hours = timeOptions\(24\)/);
+  assert.match(app, /minutes = timeOptions\(60\)/);
+  assert.match(app, /value=\{hour\}\s*required=\{!!minute\}/);
+  assert.match(app, /value=\{minute\}\s*required=\{!!hour\}/);
+  assert.match(app, /fallbackReminderTime = "18:00"/);
+  assert.match(app, /notificationTime: cleared \? fallbackReminderTime : `\$\{hour\}:\$\{minute\}`/);
 });
 
 test('hidden Never Stop page stops state, progress and goal polling', () => {
