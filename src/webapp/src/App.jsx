@@ -1,7 +1,7 @@
 import { getPlatformAdapter } from './utils/platformAdapter';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FontFamilyContext, getFontFamilies } from './utils/fontFamily.js';
-import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Globe2, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
 import './App.css';
 import appIcon from '../assets/icon.png';
 import ActionPlanContainer from './components/ActionPlanContainer';
@@ -70,8 +70,8 @@ function DisplayLanguageSelect() {
   const { displayLanguage, languageOptions, setDisplayLanguage, t } = useDisplayLanguage();
 
   return (
-    <label className="app-language-control">
-      <span className="app-language-label">{t('app.language.label')}</span>
+    <label className="app-language-control" title={t('app.language.label')}>
+      <Globe2 size={17} aria-hidden="true" />
       <select
         className="app-language-select"
         value={displayLanguage}
@@ -86,7 +86,94 @@ function DisplayLanguageSelect() {
           </option>
         ))}
       </select>
+      <ChevronDown size={13} aria-hidden="true" />
     </label>
+  );
+}
+
+// The rail keeps every page accessible when translated labels or larger type
+// exceed the window width. Scroll only the rail, never the page under it.
+function NavigationRail({ activeTab, onChange }) {
+  const { t } = useDisplayLanguage();
+  const rail = useRef(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  useLayoutEffect(() => {
+    const nav = rail.current;
+    const header = nav.closest('.app-header');
+    const brand = header.querySelector('.app-brand');
+    const utilities = header.querySelector('.app-utilities');
+    const measure = () => {
+      // Consider the space taken up by the arrows, too. Otherwise they can
+      // remain visible when the window grows wide enough for all the tabs.
+      const arrows = nav.parentElement.querySelector('.app-nav-step');
+      const available = nav.clientWidth + 2 * (arrows?.offsetWidth ?? 0);
+      const overflow = nav.scrollWidth > available + 1;
+      const start = overflow && nav.scrollLeft > 1;
+      const end = overflow && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 1;
+      setEdges(old => old.start === start && old.end === end ? old : { start, end });
+    };
+    const reveal = () => {
+      // Measure intrinsic widths, independent of the current row layout.
+      // Translations, font availability and the OS caption buttons all matter.
+      const style = getComputedStyle(header);
+      const required = brand.offsetWidth + utilities.offsetWidth + nav.firstElementChild.offsetWidth
+        + 2 * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        + parseFloat(getComputedStyle(utilities).marginRight)
+        + 2 * parseFloat(getComputedStyle(nav.parentElement).paddingLeft);
+      header.dataset.stacked = String(required > header.clientWidth);
+      const current = nav.querySelector('[aria-current="page"]');
+      if (current) {
+        const left = current.offsetLeft - nav.scrollLeft;
+        const right = left + current.offsetWidth - nav.clientWidth;
+        if (left < 0 || right > 0) nav.scrollLeft += left < 0 ? left : right;
+      }
+      measure();
+    };
+    reveal();
+    // Row changes can resize the header. Apply them outside of the current
+    // observer delivery to avoid a ResizeObserver loop on window restore.
+    let frame;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    });
+    for (const element of [header, brand, utilities, nav, nav.firstElementChild]) observer.observe(element);
+    nav.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      nav.removeEventListener('scroll', measure);
+    };
+  }, [activeTab]);
+
+  const move = direction => rail.current.scrollBy({ left: direction * rail.current.clientWidth * 0.75 });
+  const overflow = edges.start || edges.end;
+  return (
+    <div className="app-nav-shell" data-start={edges.start} data-end={edges.end}>
+      {overflow && <button type="button" className="app-nav-step" onClick={() => move(-1)}
+        aria-label={t('app.nav.previous')} disabled={!edges.start}><ChevronLeft size={17} /></button>}
+      <nav className="app-nav" ref={rail}>
+        <div className="app-nav-track">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.key}
+              href={`#${item.key.replaceAll(' ', '-')}`}
+              aria-current={item.key === activeTab ? 'page' : undefined}
+              className="app-nav-link"
+              onClick={(event) => {
+                event.preventDefault();
+                onChange(item.key);
+              }}
+            >
+              {t(item.labelKey)}
+            </a>
+          ))}
+        </div>
+      </nav>
+      {overflow && <button type="button" className="app-nav-step" onClick={() => move(1)}
+        aria-label={t('app.nav.next')} disabled={!edges.end}><ChevronRight size={17} /></button>}
+    </div>
   );
 }
 
@@ -120,7 +207,9 @@ function AppShell() {
   const theme = resolveEffectiveTheme(themeMode, systemTheme);
   const [settingsState, setSettingsState] = useState(null);
   const [chineseFontFamily, setChineseFontFamily] = useState('microsoft-yahei');
-  const fontFamilies = useMemo(() => getFontFamilies(chineseFontFamily), [chineseFontFamily]);
+  const fontSizePercent = settingsState?.settings?.fontSizePercent ?? 100;
+  const reduceTransparency = settingsState?.settings?.reduceTransparency === true;
+  const fontFamilies = useMemo(() => getFontFamilies(chineseFontFamily, fontSizePercent), [chineseFontFamily, fontSizePercent]);
   const [settingsError, setSettingsError] = useState(null);
   const settingsReady = Boolean(settingsState);
   const [backgroundTabsReady, setBackgroundTabsReady] = useState(false);
@@ -140,10 +229,13 @@ function AppShell() {
       ? 'app-layout app-layout--electron'
       : 'app-layout';
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.style.setProperty('--font-main', fontFamilies.main);
     document.documentElement.style.setProperty('--font-mono', fontFamilies.mono);
-  }, [fontFamilies]);
+    document.documentElement.style.fontSize = `${fontSizePercent}%`;
+    document.documentElement.dataset.largeType = String(fontSizePercent >= 120);
+    document.documentElement.dataset.reduceTransparency = String(reduceTransparency);
+  }, [fontFamilies, fontSizePercent, reduceTransparency]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -439,76 +531,38 @@ function AppShell() {
   return (
     <FontFamilyContext.Provider value={fontFamilies}>
     <div className={appLayoutClassName}>
-      <header
-        className="app-header"
-        style={{
-          background: theme === 'dark' ? 'rgba(5, 5, 8, 0.9)' : 'rgba(255, 255, 255, 0.95)',
-        }}
-      >
+      <header className="app-header">
         <div className="app-brand">
-          <img
-            src={appIcon}
-            alt=""
-            style={{
-              width: '32px',
-              height: '32px',
-              objectFit: 'contain',
-            }}
-          />
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, letterSpacing: '0.5px' }}>
-            Vantage
-          </h1>
+          <img src={appIcon} alt="" width={32} height={32} />
+          <h1>Vantage</h1>
         </div>
-
         <div className="app-header-actions">
-          <nav className="app-nav">
-            {NAV_ITEMS.map((item) => {
-              const isActive = item.key === activeTab;
+          <NavigationRail activeTab={activeTab} onChange={handleNavTabChange} />
+          <div className="app-utilities">
+            <DisplayLanguageSelect />
 
-                return (
-                  <a
-                    key={item.key}
-                    href={`#${item.key.replaceAll(' ', '-')}`}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`app-nav-link ${isActive ? 'active-nav' : ''}`}
-                    style={{
-                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    fontWeight: isActive ? 600 : 400,
-                  }}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    handleNavTabChange(item.key);
-                  }}
-                >
-                  {t(item.labelKey)}
-                </a>
-              );
-            })}
-          </nav>
+            <button
+              className="settings-entry-button"
+              data-active={activeTab === 'settings' ? 'true' : 'false'}
+              onClick={() => handleNavTabChange('settings')}
+              title={t('app.nav.settings')}
+              aria-label={t('app.nav.settings')}
+            >
+              <SettingsIcon size={18} />
+              <span>{t('app.nav.settings')}</span>
+            </button>
 
-          <DisplayLanguageSelect />
-
-          <button
-            className="settings-entry-button"
-            data-active={activeTab === 'settings' ? 'true' : 'false'}
-            onClick={() => handleNavTabChange('settings')}
-            title={t('app.nav.settings')}
-            aria-label={t('app.nav.settings')}
-          >
-            <SettingsIcon size={18} />
-            <span>{t('app.nav.settings')}</span>
-          </button>
-
-          <button
-            className="theme-toggle"
-            data-next-theme={theme === 'dark' ? 'light' : 'dark'}
-            onClick={handleToggleTheme}
-            title={t(theme === 'dark' ? 'app.theme.switch_to_light' : 'app.theme.switch_to_dark')}
-            aria-label={t(theme === 'dark' ? 'app.theme.switch_to_light' : 'app.theme.switch_to_dark')}
-          >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            <span>{t(theme === 'dark' ? 'settings.general.theme_light' : 'settings.general.theme_dark')}</span>
-          </button>
+            <button
+              className="theme-toggle"
+              data-next-theme={theme === 'dark' ? 'light' : 'dark'}
+              onClick={handleToggleTheme}
+              title={t(theme === 'dark' ? 'app.theme.switch_to_light' : 'app.theme.switch_to_dark')}
+              aria-label={t(theme === 'dark' ? 'app.theme.switch_to_light' : 'app.theme.switch_to_dark')}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              <span>{t(theme === 'dark' ? 'settings.general.theme_light' : 'settings.general.theme_dark')}</span>
+            </button>
+          </div>
         </div>
       </header>
 

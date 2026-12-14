@@ -202,7 +202,7 @@ function getTitleBarOverlayOptions(theme = 'dark') {
     const isLight = theme === 'light';
 
     return {
-        color: isLight ? '#ffffff' : '#050508',
+        color: '#00000000', // Continue the renderer's toolbar underneath the Windows caption buttons.
         symbolColor: isLight ? '#1a1a2e' : '#f7f7fb',
         height: 64,
     };

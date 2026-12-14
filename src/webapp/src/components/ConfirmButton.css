@@ -1,0 +1,57 @@
+.glass-confirm {
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  --dialog-pad: clamp(12px, 1rem, 20px);
+  padding: var(--dialog-pad);
+  text-align: center;
+  background: var(--popover-fill);
+  backdrop-filter: var(--glass-filter);
+  color: var(--text-primary);
+  border: 0;
+  border-radius: calc(var(--dialog-pad) + var(--control-height) / 2);
+  box-shadow: var(--popover-shadow);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.glass-confirm::backdrop { background: rgb(10 19 36 / 32%); }
+
+.glass-confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  margin: .4rem auto .75rem;
+  color: light-dark(#b3182e, #ff8998);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.glass-confirm h2 { margin: 0; font-size: 1.1rem; }
+.glass-confirm p { margin: .4rem .5rem 1rem; color: var(--text-secondary); font-size: .925rem; }
+
+.glass-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+
+.glass-confirm-actions button {
+  flex: 1 1 8rem;
+  min-height: var(--control-height);
+  padding: .55rem .75rem;
+  color: var(--text-primary);
+  background: var(--control-fill);
+  box-shadow: var(--glass-edge);
+}
+
+.glass-confirm-actions [data-confirm-action] { background: #bd2036; color: white; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-confirm[open] { animation: confirm-in .18s ease-out; }
+  @keyframes confirm-in { from { opacity: 0; scale: .965; } }
+}
+
+@media (forced-colors: active) {
+  .glass-confirm, .glass-confirm-actions button { border: 1px solid ButtonText; }
+}

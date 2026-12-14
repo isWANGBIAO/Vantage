@@ -38,9 +38,26 @@ echarts.use([
 
 export { echarts };
 
+// Keep formatter functions and the data/series identities intact. ECharts
+// applies className only to its HTML layer, not to canvas tooltips.
+function withPopover(tooltip) {
+  if (!tooltip || tooltip.renderMode === 'richText') return tooltip;
+  return {
+    confine: true,
+    ...tooltip,
+    className: [tooltip.className, 'vantage-chart-tooltip'].filter(Boolean).join(' '),
+    transitionDuration: 0,
+  };
+}
+
 export default function ReactECharts(props) {
-  const { main } = useContext(FontFamilyContext);
-  const option = useMemo(() => withChartFont(props.option, main), [props.option, main]);
+  const { main, fontSizePercent } = useContext(FontFamilyContext);
+  const option = useMemo(() => {
+    const chart = withChartFont(props.option, main, fontSizePercent);
+    if (!chart?.tooltip) return chart;
+    const tooltip = Array.isArray(chart.tooltip) ? chart.tooltip.map(withPopover) : withPopover(chart.tooltip);
+    return { ...chart, tooltip };
+  }, [props.option, main, fontSizePercent]);
   return createElement(ReactEChartsCore, {
     echarts,
     ...props,

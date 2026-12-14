@@ -1,0 +1,181 @@
+.settings-general {
+  max-width: none;
+  gap: 0;
+}
+
+.settings-general .settings-row {
+  padding-block: .85rem;
+}
+
+.settings-general .settings-row + .settings-row {
+  border-top: 1px solid var(--border-color);
+}
+
+.settings-general .settings-status-line {
+  margin-top: .45rem;
+  color: var(--text-muted);
+  font-size: .8125rem;
+}
+
+.settings-general .settings-input {
+  border-radius: var(--radius-pill);
+  padding-inline: 1rem;
+  color: var(--text-primary);
+  background-color: var(--bg-surface-hover);
+}
+
+.settings-general .settings-row:has(.appearance-size, .settings-status-line) {
+  align-items: start;
+}
+
+.settings-general .settings-row:has(.appearance-size, .settings-status-line) .settings-row-label {
+  line-height: var(--control-height);
+}
+
+.appearance-size {
+  display: grid;
+  gap: .5rem;
+}
+
+.appearance-size-toolbar,
+.appearance-scale,
+.appearance-size-actions,
+.appearance-transparency {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.appearance-size-toolbar {
+  flex-wrap: wrap;
+  row-gap: .25rem;
+}
+
+.appearance-scale {
+  flex: 1 1 11rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.appearance-scale > span:first-child { font-size: .75rem; }
+.appearance-scale > span:last-child { font-size: 1.25rem; }
+
+.appearance-scale input {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  margin: 0;
+  accent-color: var(--primary-color);
+  cursor: pointer;
+}
+
+.appearance-size-actions {
+  margin-inline-start: auto;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.appearance-size-actions output {
+  min-width: 4.4ch;
+  text-align: end;
+  font-weight: 600;
+}
+
+.appearance-size-actions .appearance-reset {
+  padding: .38em .9em;
+  font-size: inherit;
+  border-radius: 999px;
+  background: var(--bg-surface-hover);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+.appearance-preview {
+  /* Anchor to the browser's base size, not the already scaled document. */
+  font-size: medium;
+  display: block;
+  padding: .65rem .85rem;
+  line-height: 1.5;
+  background: var(--bg-surface-hover);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.appearance-transparency {
+  font-size: .9rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.appearance-transparency input {
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.appearance-transparency input:focus-visible,
+.appearance-size :focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: none) {
+  .appearance-scale input {
+    appearance: none;
+    background: transparent;
+  }
+
+  .appearance-scale input::-webkit-slider-runnable-track {
+    height: .375rem;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(to right, var(--primary-color) var(--appearance-level),
+      color-mix(in srgb, var(--text-muted) 25%, transparent) var(--appearance-level));
+  }
+
+  .appearance-scale input::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.8rem;
+    height: 1.2rem;
+    margin-top: -.4125rem;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(#fff, #eef5fb);
+    border: 1px solid #fff;
+    box-shadow: 0 0 0 1px #122f5020, 0 2px 6px #102e5330;
+  }
+
+  .appearance-scale input:active::-webkit-slider-thumb {
+    box-shadow: 0 0 0 .25rem var(--glass-highlight), var(--shadow-lg);
+  }
+
+  .appearance-transparency input {
+    appearance: none;
+    width: 3.125rem;
+    height: 1.625rem;
+    padding: .1875rem;
+    background: color-mix(in srgb, var(--text-primary) 37%, var(--bg-surface));
+    border-radius: 999px;
+  }
+
+  .appearance-transparency input::before {
+    content: '';
+    display: block;
+    width: 1.625rem;
+    height: 1.25rem;
+    background: white;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px #0003;
+  }
+
+  .appearance-transparency input:checked {
+    background: var(--primary-color);
+  }
+
+  .appearance-transparency input:checked::before {
+    transform: translateX(1.125rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .appearance-transparency input::before { transition: transform .16s ease-out; }
+}

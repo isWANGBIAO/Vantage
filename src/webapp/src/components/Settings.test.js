@@ -1,8 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { translate } from '../utils/displayCopy.js';
 
 const settingsSource = readFileSync(new URL('./Settings.jsx', import.meta.url), 'utf8');
+
+test('text size and transparency are saved together rather than applied while editing', () => {
+  for (const key of ['fontSizePercent', 'reduceTransparency']) {
+    assert.ok(settingsSource.includes(`${key}: nextState.settings.${key}`));
+    assert.ok(settingsSource.includes(`${key}: savedState.settings.${key}`));
+  }
+  const general = settingsSource.slice(settingsSource.indexOf('const renderGeneral'), settingsSource.indexOf('const renderProvider ='));
+  assert.match(general, /id="settings-font-size"\s+type="range"\s+min=\{MIN_FONT_SIZE_PERCENT\}\s+max=\{MAX_FONT_SIZE_PERCENT\}/);
+  assert.ok(general.includes('fontSizePercent = event.target.valueAsNumber'));
+  assert.ok(general.includes('fontSizePercent: DEFAULT_FONT_SIZE_PERCENT'));
+  assert.ok(general.includes('fontFamily: getFontFamilies(form.chineseFontFamily).main'));
+  assert.ok(general.includes('fontSize: `${form.fontSizePercent}%`'));
+  assert.match(general, /id="settings-reduce-transparency"\s+role="switch"\s+type="checkbox"/);
+  assert.ok(general.includes('reduceTransparency = event.target.checked'));
+  assert.doesNotMatch(general, /onSettingsApplied|saveSettingsState|dispatchEvent/);
+  for (const language of ['en-US', 'zh-CN']) {
+    const preview = translate(language, 'settings.general.font_size_sample');
+    assert.match(preview, /今日活动/);
+    assert.match(preview, /Today’s activity/);
+    assert.match(translate(language, 'settings.general.font_size_reset_label'), /100%/);
+  }
+});
 
 test('General settings exposes a saved local Chinese font choice independent of display language', () => {
   assert.match(settingsSource, /chineseFontFamily: 'microsoft-yahei'/);
@@ -98,7 +121,8 @@ test('Settings exposes Action Plan startup autogeneration as a performance setti
 
 test('Settings renders multi-provider controls and discover refresh', () => {
   assert.ok(settingsSource.includes('addProvider'));
-  assert.ok(settingsSource.includes('deleteProvider'));
+  assert.match(settingsSource, /<ConfirmButton\s[^>]*?onConfirm=\{\(\) => confirmProviderDelete\(currentProviderRoute\)\}/);
+  assert.doesNotMatch(settingsSource, /window\.confirm/);
   assert.ok(settingsSource.includes('setDefaultProvider'));
   assert.ok(settingsSource.includes('toggleProviderEnabled'));
   assert.ok(settingsSource.includes('/api/v1/models/discover'));

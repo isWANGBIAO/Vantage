@@ -80,6 +80,8 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 
 设置→通用→中文字体通过同一settings.json的`chinese_font_family`保存，默认`microsoft-yahei`，可选`noto-sans-sc`、`microsoft-jhenghei`、`pingfang-sc`。字体选择独立于显示语言；成功保存后统一更新正文、标题、控件、代码/日志、Never Stop Shadow DOM及ECharts Canvas/HTML提示框，重开后保留。只使用本机字体，不下载或打包字体；所选字体缺失时明确后备到微软雅黑、苹方及系统字体。正常英文/数字保留Inter、Segoe UI或Consolas优先级。
 
+设置→通用的字号（`font_size_percent`，85–150 的整数，默认 100）和减少透明度（`reduce_transparency`，默认 false）同样保存在 settings.json。字号可在保存前预览；保存后网页、图表和 Never Stop 统一缩放文字，不改变媒体像素和系统字号。顶部导航、分段选择器与工具按钮使用同心圆角；只有浮动控件使用背景模糊，开启减少透明度或系统高对比度时使用实色界面。
+
 图表页可见时每30秒自动核对来源，切回图表页或恢复窗口焦点时立即核对；隐藏页面暂停请求，返回时补查。后端对Time.xlsx和Balance Sheet.xlsx全部内容计算版本，不只看最近记录，也覆盖文件替换、删除、重建和跨日财务口径。`plots.read`可传上次成功的`known_revision`；数据未变化返回`unchanged`，不重新计算或重绘。新数据完整读取后更新，保留显示模式和缩放；并发请求合并，变化中的工作簿不发布为完整缓存。暂时读取失败时保留原有对应图表、明确提示并重试；确定性无数据则清空相应旧图，不用过期数据冒充新结果。只在本机读取，不修改原表，也不触发AI分析。
 
 图表页的蛙泳趋势与跑步共用 Time.xlsx 的只读临时副本，优先读取「记录」页的「运动」列。仅纳入明确标为蛙泳的记录；距离统一为米，配速统一为每 100 米，未记录配速时仅用同一次的距离和用时换算，心率不估算。HRC 用同一场的游速除以心率（m/beat），缺少配速或心率时留空。多轴折线按场次等距排列，同一天的多场依原记录顺序各占一列。

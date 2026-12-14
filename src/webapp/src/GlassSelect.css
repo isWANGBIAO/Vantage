@@ -1,0 +1,134 @@
+/* Opt in on both parts: styling the closed select alone leaves a system
+   popup in Electron. Preserve native keyboard, type-ahead and form semantics.
+   The same sheet is included in the Never Stop shadow root. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (forced-colors: none) {
+    select:not([multiple], [size]),
+    select:not([multiple], [size])::picker(select) {
+      appearance: base-select;
+      font-family: inherit;
+      -webkit-app-region: no-drag;
+    }
+
+    select:not([multiple], [size]) {
+      align-items: center;
+      justify-content: space-between;
+      min-width: 0;
+      max-width: 100%;
+      text-overflow: ellipsis;
+      gap: .6em;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    select:not([multiple], [size]):disabled { cursor: not-allowed; }
+
+    select:not([multiple], [size])::picker-icon {
+      flex: none;
+      color: var(--text-secondary);
+      content: '';
+      width: .52em;
+      height: .52em;
+      border: solid currentColor;
+      border-width: 0 .12em .12em 0;
+      transform: translateY(-.12em) rotate(45deg);
+      margin-inline: auto .25em;
+    }
+
+    select:not([multiple], [size]):open::picker-icon {
+      transform: translateY(.12em) rotate(225deg);
+    }
+
+    /* The header already has its own globe and chevron. */
+    select.app-language-select::picker-icon { display: none; }
+    .app-language-control:has(select:open) svg:last-child { transform: rotate(180deg); }
+
+    select:not([multiple], [size]):open {
+      box-shadow: var(--glass-edge), 0 0 0 3px color-mix(in srgb, var(--text-accent) 18%, transparent);
+    }
+
+    select:not([multiple], [size])::picker(select) {
+      /* Keep UA anchor fallbacks for flipping above and horizontal overflow. */
+      margin-block: .35rem;
+      padding: var(--popover-inset);
+      min-inline-size: min(max(anchor-size(width), 11rem), 100vw - 2rem);
+      max-inline-size: min(max(anchor-size(width), 34rem), 100vw - 2rem);
+      max-block-size: min(23rem, 55vh);
+      border: 0;
+      border-radius: var(--radius-lg);
+      background: var(--popover-fill);
+      color: var(--text-primary);
+      box-shadow: var(--popover-shadow);
+      backdrop-filter: var(--glass-filter);
+      font-size: max(.875rem, 1em);
+      font-weight: 450;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--text-secondary) 46%, transparent) transparent;
+      overflow: auto;
+      cursor: default;
+      isolation: isolate;
+    }
+
+    select:not([multiple], [size]) option {
+      display: flex;
+      align-items: center;
+      gap: .65em;
+      min-height: var(--control-height);
+      padding: .55em .85em;
+      color: var(--text-primary);
+      background: transparent;
+      border-radius: var(--popover-radius);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: normal;
+      text-align: start;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    select:not([multiple], [size]) option::checkmark {
+      content: '';
+      width: .4em;
+      height: .8em;
+      border: solid currentColor;
+      border-width: 0 .13em .13em 0;
+      transform: rotate(45deg) translateY(-.08em);
+      flex: none;
+      margin-inline: .28em;
+    }
+
+    select:not([multiple], [size]) option:not(:checked)::checkmark { visibility: hidden; }
+
+    select:not([multiple], [size]) option:checked {
+      background: color-mix(in srgb, var(--text-accent) 12%, transparent);
+      color: var(--text-accent);
+      font-weight: 650;
+    }
+
+    select:not([multiple], [size]) option:is(:hover, :focus-visible):enabled {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--text-accent) 18%, transparent);
+      outline-offset: -2px;
+    }
+
+    select:not([multiple], [size]) option:focus-visible {
+      outline: 2px solid var(--text-accent);
+      outline-offset: -2px;
+    }
+
+    select:not([multiple], [size]) option:disabled {
+      color: var(--text-muted);
+      cursor: not-allowed;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      select::picker-icon,
+      .app-language-control svg:last-child { transition: transform .16s ease; }
+      select:open::picker(select) { animation: picker-arrive .16s ease-out; }
+      @keyframes picker-arrive {
+        from { opacity: 0; scale: .98; }
+      }
+    }
+  }
+}

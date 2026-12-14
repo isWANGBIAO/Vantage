@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   Check,
   Copy,
   Eye,
   EyeOff,
   FolderOpen,
   Info,
+  Gauge,
+  Mic,
   Plus,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -21,15 +25,21 @@ import {
 } from '../utils/providerModels';
 import { loadSettingsState, openSettingsPath, saveSettingsState } from '../utils/settingsState';
 import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
+import ConfirmButton from './ConfirmButton.jsx';
 import { getPlatformAdapter } from '../utils/platformAdapter';
+import { getFontFamilies } from '../utils/fontFamily.js';
+import automationLimits from '../utils/automationLimits.cjs';
+import './AppearanceControls.css';
+
+const { MIN_FONT_SIZE_PERCENT, MAX_FONT_SIZE_PERCENT, DEFAULT_FONT_SIZE_PERCENT } = automationLimits;
 
 const SECTION_ORDER = [
-  { key: 'general', labelKey: 'settings.section.general' },
-  { key: 'ai_provider', labelKey: 'settings.section.ai_provider' },
-  { key: 'voice_provider', labelKey: 'settings.section.voice_provider' },
-  { key: 'data_logs', labelKey: 'settings.section.data_logs' },
-  { key: 'performance', labelKey: 'settings.section.performance' },
-  { key: 'about', labelKey: 'settings.section.about' },
+  { key: 'general', labelKey: 'settings.section.general', icon: SlidersHorizontal },
+  { key: 'ai_provider', labelKey: 'settings.section.ai_provider', icon: Bot },
+  { key: 'voice_provider', labelKey: 'settings.section.voice_provider', icon: Mic },
+  { key: 'data_logs', labelKey: 'settings.section.data_logs', icon: FolderOpen },
+  { key: 'performance', labelKey: 'settings.section.performance', icon: Gauge },
+  { key: 'about', labelKey: 'settings.section.about', icon: Info },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -189,6 +199,8 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
     theme: currentTheme,
     themeMode: currentThemeMode,
     chineseFontFamily: 'microsoft-yahei',
+    fontSizePercent: DEFAULT_FONT_SIZE_PERCENT,
+    reduceTransparency: false,
     launchAtLogin: false,
     actionPlanAutoGenerate: true,
     voiceProviderMode: 'inherit_ai',
@@ -265,6 +277,8 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
           theme: nextState.settings.theme || initialFormDefaults.current.theme,
           themeMode: nextState.settings.themeMode || nextState.settings.theme || initialFormDefaults.current.themeMode,
           chineseFontFamily: nextState.settings.chineseFontFamily || 'microsoft-yahei',
+          fontSizePercent: nextState.settings.fontSizePercent ?? DEFAULT_FONT_SIZE_PERCENT,
+          reduceTransparency: nextState.settings.reduceTransparency === true,
           launchAtLogin: Boolean(nextState.settings.launchAtLogin),
           actionPlanAutoGenerate: nextState.settings.actionPlanAutoGenerate !== false,
           voiceProviderMode: nextState.settings.voiceProviderMode || 'inherit_ai',
@@ -322,6 +336,8 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
       `theme=${form.theme}`,
       `themeMode=${form.themeMode}`,
       `chineseFontFamily=${form.chineseFontFamily}`,
+      `fontSizePercent=${form.fontSizePercent}`,
+      `reduceTransparency=${form.reduceTransparency}`,
       `actionPlanAutoGenerate=${form.actionPlanAutoGenerate}`,
       `voiceProviderMode=${form.voiceProviderMode}`,
       `voiceBaseUrl=${form.voiceBaseUrl || ''}`,
@@ -338,6 +354,8 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
     form.theme,
     form.themeMode,
     form.chineseFontFamily,
+    form.fontSizePercent,
+    form.reduceTransparency,
     form.voiceProviderMode,
     form.voiceBaseUrl,
     form.voiceModel,
@@ -433,10 +451,7 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
     setProviderRouteDraft(route);
   };
 
-  const deleteProvider = (route) => {
-    if (!confirmProviderDelete(route)) {
-      return;
-    }
+  const confirmProviderDelete = (route) => {
 
     const providers = { ...form.providerConfig.providers };
     delete providers[route];
@@ -460,12 +475,6 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
     }));
     setActiveProviderRoute(nextActive);
     setProviderRouteDraft(nextActive);
-  };
-
-  const confirmProviderDelete = (route) => {
-    const provider = form.providerConfig.providers[route];
-    const name = provider?.name || route;
-    return window.confirm?.(t('settings.provider.delete_confirm', { name })) !== false;
   };
 
   const setDefaultProvider = (route) => {
@@ -614,6 +623,8 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
         theme: savedState.settings.theme,
         themeMode: savedState.settings.themeMode,
         chineseFontFamily: savedState.settings.chineseFontFamily || 'microsoft-yahei',
+        fontSizePercent: savedState.settings.fontSizePercent ?? DEFAULT_FONT_SIZE_PERCENT,
+        reduceTransparency: savedState.settings.reduceTransparency === true,
         launchAtLogin: Boolean(savedState.settings.launchAtLogin),
         actionPlanAutoGenerate: savedState.settings.actionPlanAutoGenerate !== false,
         voiceProviderMode: savedState.settings.voiceProviderMode || 'inherit_ai',
@@ -696,7 +707,7 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
   };
 
   const renderGeneral = () => (
-    <section className="settings-section">
+    <section className="settings-section settings-general">
       <SettingsRow label={t('settings.general.language')}>
         <select
           aria-label={t('settings.general.language')}
@@ -726,8 +737,51 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
+        <span id="settings-chinese-font-hint" className="settings-status-line">{t('settings.general.chinese_font_hint')}</span>
       </SettingsRow>
-      <p id="settings-chinese-font-hint" className="settings-status-line">{t('settings.general.chinese_font_hint')}</p>
+      <SettingsRow label={t('settings.general.font_size')}>
+        <span className="appearance-size">
+          <span className="appearance-size-toolbar">
+            <span className="appearance-scale">
+              <span aria-hidden="true">A</span>
+              <input
+                id="settings-font-size"
+                type="range"
+                min={MIN_FONT_SIZE_PERCENT}
+                max={MAX_FONT_SIZE_PERCENT}
+                step={form.fontSizePercent % 5 === 0 ? 5 : 1}
+                value={form.fontSizePercent}
+                style={{ '--appearance-level': `${(form.fontSizePercent - MIN_FONT_SIZE_PERCENT) * 100 / (MAX_FONT_SIZE_PERCENT - MIN_FONT_SIZE_PERCENT)}%` }}
+                aria-label={t('settings.general.font_size')}
+                aria-valuetext={`${form.fontSizePercent}%`}
+                disabled={saving || !state}
+                onChange={(event) => {
+                  const fontSizePercent = event.target.valueAsNumber;
+                  setForm((prev) => ({ ...prev, fontSizePercent }));
+                }}
+              />
+              <span aria-hidden="true">A</span>
+            </span>
+            <span className="appearance-size-actions">
+              <output htmlFor="settings-font-size">{form.fontSizePercent}%</output>
+              <button
+                type="button"
+                className="appearance-reset"
+                aria-label={t('settings.general.font_size_reset_label')}
+                disabled={saving || !state || form.fontSizePercent === DEFAULT_FONT_SIZE_PERCENT}
+                onClick={() => setForm((prev) => ({ ...prev, fontSizePercent: DEFAULT_FONT_SIZE_PERCENT }))}
+              >
+                {t('settings.general.font_size_reset')}
+              </button>
+            </span>
+          </span>
+          <span className="appearance-preview">
+            <span style={{ fontFamily: getFontFamilies(form.chineseFontFamily).main, fontSize: `${form.fontSizePercent}%` }}>
+              {t('settings.general.font_size_sample')}
+            </span>
+          </span>
+        </span>
+      </SettingsRow>
       <SettingsRow label={t('settings.general.theme')}>
         <div className="settings-segmented">
           {THEME_OPTIONS.map((option) => (
@@ -735,6 +789,7 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
               key={option.value}
               type="button"
               className={form.themeMode === option.value ? 'is-active' : ''}
+              aria-pressed={form.themeMode === option.value}
               onClick={() => updateThemeMode(option.value)}
             >
               {t(option.labelKey)}
@@ -742,14 +797,35 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
           ))}
         </div>
       </SettingsRow>
-      <label className="settings-checkbox-row">
-        <input
-          type="checkbox"
-          checked={form.launchAtLogin}
-          onChange={(event) => setForm((prev) => ({ ...prev, launchAtLogin: event.target.checked }))}
-        />
-        <span>{t('settings.general.launch_at_login')}</span>
-      </label>
+      <SettingsRow label={t('settings.general.reduce_transparency')}>
+        <label className="appearance-transparency">
+          <input
+            id="settings-reduce-transparency"
+            role="switch"
+            type="checkbox"
+            aria-label={t('settings.general.reduce_transparency')}
+            aria-describedby="settings-reduce-transparency-hint"
+            checked={form.reduceTransparency}
+            disabled={saving || !state}
+            onChange={(event) => {
+              const reduceTransparency = event.target.checked;
+              setForm((prev) => ({ ...prev, reduceTransparency }));
+            }}
+          />
+          <span id="settings-reduce-transparency-hint">{t('settings.general.reduce_transparency_hint')}</span>
+        </label>
+      </SettingsRow>
+      <SettingsRow label={t('settings.general.startup')}>
+        <label className="settings-checkbox-row appearance-transparency">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={form.launchAtLogin}
+            onChange={(event) => setForm((prev) => ({ ...prev, launchAtLogin: event.target.checked }))}
+          />
+          <span>{t('settings.general.launch_at_login')}</span>
+        </label>
+      </SettingsRow>
     </section>
   );
 
@@ -803,14 +879,17 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
             >
               {currentProvider.enabled ? t('settings.provider.disable') : t('settings.provider.enable')}
             </button>
-            <button
-              type="button"
+            <ConfirmButton
+              key={currentProviderRoute}
               className="secondary-button settings-small-button danger"
-              onClick={() => deleteProvider(currentProviderRoute)}
+              heading={t('settings.provider.delete_title')}
+              message={t('settings.provider.delete_confirm', { name: currentProvider.name || currentProviderRoute })}
+              action={t('settings.provider.delete')}
+              onConfirm={() => confirmProviderDelete(currentProviderRoute)}
             >
               <Trash2 size={15} />
               {t('settings.provider.delete')}
-            </button>
+            </ConfirmButton>
           </div>
           <SettingsRow label={t('settings.provider.name')}>
             <input
@@ -1121,8 +1200,10 @@ export default function Settings({ currentTheme = 'dark', currentThemeMode = 'da
             key={section.key}
             type="button"
             className={activeSection === section.key ? 'is-active' : ''}
+            aria-pressed={activeSection === section.key}
             onClick={() => setActiveSection(section.key)}
           >
+            <section.icon aria-hidden="true" size={17} />
             {t(section.labelKey)}
           </button>
         ))}

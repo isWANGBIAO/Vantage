@@ -1,0 +1,101 @@
+/* Inline details stay in the content layer. Only the summary is a control. */
+:is(.thinking-block, .inline-disclosure) {
+  --summary-radius: calc(var(--radius-lg) - var(--segment-inset));
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: var(--segment-inset);
+  border-radius: var(--radius-lg);
+  background: var(--control-fill);
+  box-shadow: var(--glass-edge);
+  overflow-wrap: anywhere;
+}
+
+.thinking-block {
+  inline-size: 100%;
+  margin-block: .25rem .75rem;
+}
+
+:is(.thinking-block, .inline-disclosure) > summary,
+.expense-purchase-show-dismissed,
+.plot-warning-toggle {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: var(--control-height);
+  cursor: pointer;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+:is(.thinking-block, .inline-disclosure) > summary {
+  justify-content: space-between;
+  padding: .5rem 1rem;
+  border-radius: var(--summary-radius);
+  color: var(--text-secondary);
+  font-size: .875rem;
+  font-weight: 600;
+  list-style: none;
+}
+
+:is(.thinking-block, .inline-disclosure) > summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(.thinking-block, .inline-disclosure) > summary:hover,
+:is(.thinking-block, .inline-disclosure)[open] > summary {
+  background: var(--selected-fill);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+/* A single trailing chevron for native and button-controlled disclosures. */
+:is(.thinking-block, .inline-disclosure) > summary::after,
+:is(.expense-purchase-show-dismissed, .plot-warning-toggle)::after {
+  content: "";
+  flex: none;
+  width: .52em;
+  height: .52em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+:is(.thinking-block, .inline-disclosure)[open] > summary::after,
+:is(.expense-purchase-show-dismissed, .plot-warning-toggle)[aria-expanded="true"]::after {
+  transform: translateY(-.1em) rotate(45deg);
+}
+
+.thinking-content,
+.disclosure-content {
+  padding: .75rem 1rem;
+  color: var(--text-secondary);
+  font-size: .875rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.thinking-content {
+  white-space: pre-wrap;
+}
+
+.disclosure-content > :first-child { margin-block-start: 0; }
+.disclosure-content > :last-child { margin-block-end: 0; }
+.disclosure-content > ul { padding-inline-start: 1.25em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.thinking-block, .inline-disclosure) > summary::after,
+  :is(.expense-purchase-show-dismissed, .plot-warning-toggle)::after {
+    transition: transform .16s ease;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(.thinking-block, .inline-disclosure) {
+    border: 1px solid CanvasText;
+  }
+
+  :is(.thinking-block, .inline-disclosure) > summary {
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
+}
