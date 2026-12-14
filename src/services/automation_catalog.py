@@ -390,7 +390,7 @@ OPERATIONS: tuple[Operation, ...] = (
     ),
     Operation(
         name="system.statistics.read",
-        description="Read current CPU, memory, disk-free, and Vantage media-storage statistics.",
+        description="Read CPU usage, CPU/GPU temperatures when available, memory, disk-free, and media-storage statistics.",
         method="GET",
         path="/api/v1/system/statistics",
         input_schema=_EMPTY,

@@ -19,6 +19,7 @@ from datetime import date as CalendarDate, datetime, time
 from src.manager.get_location import get_trusted_location_sample_async
 from src.services.activity_timeline import ActivityTimeline, activity_timeline
 from src.services.capture_storage_forecast import capture_storage_forecast
+from src.services.hardware_temperature import hardware_temperatures
 from src.services.presence_timeline import read_capture_presence
 import os
 import psutil
@@ -101,7 +102,13 @@ async def get_sys_stats():
             # An optional forecast must not make CPU/memory/free-space polling fail.
             storage_forecast = {"status": "insufficient_data", "days_remaining": None}
 
+        try:
+            temperatures = hardware_temperatures.snapshot()
+        except Exception:
+            # Optional sensor access must never hide the other dashboard metrics.
+            temperatures = {"cpu_temperature_c": None, "gpu_temperature_c": None}
         return {
+            **temperatures,
             "cpu_usage": cpu_usage,
             "memory_used_gb": round(memory.used / (1024**3), 2),
             "memory_total_gb": round(memory.total / (1024**3), 2),

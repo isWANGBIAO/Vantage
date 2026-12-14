@@ -100,6 +100,8 @@ CLI/MCP 对 settings.update、settings.display_language.update 和 onboarding.co
 
 作息图的模式切换即时生效，不等待偏好读取或保存。单次设置请求最多等待 5 秒；保存失败时保留当前画面并提示重试，不把临时选择冒充为已持久化。快速切换只串行保存最后一个待提交选项，旧读取不会覆盖新选择；图表保存不触发托盘、主题或登录启动项更新。
 
+仪表盘在 CPU 使用率下方显示 CPU、GPU 实测温度（°C）。`system.statistics.read` 的 `cpu_temperature_c`、`gpu_temperature_c` 独立返回；无可信读数时对应字段为 `null`。Windows 使用 NVIDIA 驱动的 `nvidia-smi` 和已在运行的 LibreHardwareMonitor/OpenHardwareMonitor 传感器，不自动安装驱动或申请管理员权限；不使用主板温度代替 CPU 温度。
+
 仪表盘磁盘剩余时间由后端 `system.statistics.read` 的 `storage_forecast` 提供，按近期实际保存的照片和所有屏幕截图的字节数、采集时间推算，不使用前端轮询间隔、单张预览图大小或扫描未完成的历史总量。启动预热、样本不足、采集停滞或读取失败时显示“暂无法估算”；多目录跨卷时按最先耗尽的卷估算。仅保留有界进程内统计，不新增私人文件持久化。此为近期采集速度延续时的估算，不包括其他软件的磁盘写入。
 
 下表由当前 automation catalog 与 CLI 命令生成规则整理。MCP 工具名与第二列相同；目录中标为 desktop_only 的工具是可发现但不能从 CLI/MCP 完成的窄桌面动作，应通过 Vantage 可见 UI/电脑操作。

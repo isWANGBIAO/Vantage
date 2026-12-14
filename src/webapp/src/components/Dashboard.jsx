@@ -18,6 +18,7 @@ import { buildBackendUrl, fetchBackend, fetchBackendJson } from '../utils/backen
 import { buildBrowserLocationQuery } from '../utils/locationSample.js';
 import { shouldUseDashboardGeolocation } from './dashboardAqiPolicy.js';
 import { getStorageForecastPresentation } from './storageForecast.js';
+import { formatTemperature } from './hardwareTemperature.js';
 import {
   degradeFocusHealthSnapshot,
   getFocusStatusPresentation,
@@ -63,7 +64,12 @@ export default function Dashboard({ isVisible = false }) {
       const data = await fetchBackendJson('/api/v1/system/statistics', { retryPolicy: 'poll' });
       setStats(data);
     } catch (err) {
-      setStats((previous) => previous ? { ...previous, storage_forecast: null } : null);
+      setStats((previous) => previous ? {
+        ...previous,
+        storage_forecast: null,
+        cpu_temperature_c: null,
+        gpu_temperature_c: null,
+      } : null);
       logPollErrorOnce('stats', 'Failed to fetch stats', err);
     }
   }, [logPollErrorOnce]);
@@ -473,6 +479,10 @@ export default function Dashboard({ isVisible = false }) {
           icon={<Cpu size={24} color="#a29bfe" />}
           title={t('dashboard.stat.cpu_usage')}
           value={`${stats?.cpu_usage || 0}%`}
+          subValue={t('dashboard.stat.hardware_temperatures', {
+            cpu: formatTemperature(stats?.cpu_temperature_c, t),
+            gpu: formatTemperature(stats?.gpu_temperature_c, t),
+          })}
           color="#a29bfe"
         />
         <StatCard

@@ -15,6 +15,20 @@ from src.backend import system as _backend_system
 
 
 class StorageStatsTests(unittest.TestCase):
+    def test_optional_temperatures_do_not_hide_system_statistics(self):
+        for sample in ({"cpu_temperature_c": 46.5, "gpu_temperature_c": 57}, None):
+            with (
+                self.subTest(sample=sample),
+                patch.object(_backend_system.hardware_temperatures, "snapshot",
+                             return_value=sample, side_effect=None if sample else OSError()),
+                patch.object(_backend_system.capture_storage_forecast, "snapshot", return_value={}),
+                patch.object(_backend_system.shutil, "disk_usage", return_value=(100, 40, 60)),
+            ):
+                result = asyncio.run(_backend_system.get_sys_stats())
+                self.assertIn("cpu_usage", result)
+                for key in ("cpu_temperature_c", "gpu_temperature_c"):
+                    self.assertEqual(result[key], (sample or {}).get(key))
+
     def test_forecast_failure_does_not_hide_other_system_statistics(self):
         with (
             patch.object(_backend_system.capture_storage_forecast, "snapshot", side_effect=RuntimeError("synthetic diagnostic failure")),

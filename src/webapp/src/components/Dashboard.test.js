@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { formatTemperature } from './hardwareTemperature.js';
+import { translate } from '../utils/displayCopy.js';
 
 const dashboardSource = readFileSync(new URL('./Dashboard.jsx', import.meta.url), 'utf8');
 
@@ -18,7 +20,20 @@ test('Dashboard uses the backend capture forecast instead of HEAD headers or a h
   assert.ok(!dashboardSource.includes("method: 'HEAD'"));
   assert.ok(!dashboardSource.includes('groupSizeBytes'));
   assert.ok(!dashboardSource.includes('daysLeft.toFixed'));
-  assert.ok(dashboardSource.includes('setStats((previous) => previous ? { ...previous, storage_forecast: null } : null)'));
+  assert.match(dashboardSource, /setStats\(\(previous\) => previous \? \{\s*\.\.\.previous,\s*storage_forecast: null,/);
+});
+
+test('temperature readouts keep measured zero and localize missing sensor data independently', () => {
+  for (const [language, expected] of [['zh-CN', 'CPU 温度：不可用 · GPU 温度：52.3 °C'], ['en-US', 'CPU temp: Unavailable · GPU temp: 52.3 °C']]) {
+    const t = translate.bind(null, language);
+    assert.equal(t('dashboard.stat.hardware_temperatures', {
+      cpu: formatTemperature(null, t), gpu: formatTemperature(52.34, t),
+    }), expected);
+    for (const missing of [undefined, NaN, Infinity, '0']) {
+      assert.equal(formatTemperature(missing, t), t('dashboard.stat.temperature_unavailable'));
+    }
+    assert.equal(formatTemperature(0, t), '0 °C');
+  }
 });
 
 test('Dashboard keeps startup prewarm polling active while delegating geolocation prompting to a policy helper', () => {
