@@ -244,7 +244,7 @@ const readFixtures = {
     }] },
     '/api/v1/system/logs': { logs: ['INFO Synthetic unified UI smoke is ready'] },
     '/api/v1/system/status': { camera_online: false, show_person_box: false, camera_frame_dark: false },
-    '/api/v1/system/statistics': { cpu_usage: 12, memory_used_gb: 1, memory_percent: 25, disk_free_gb: 100 },
+    '/api/v1/system/statistics': { cpu_usage: 12, cpu_temperature_c: null, gpu_temperature_c: 52.3, memory_used_gb: 1, memory_percent: 25, disk_free_gb: 100 },
     '/api/v1/media/latest': { photo: null, screenshot: null },
     '/api/v1/system/air-quality': { aqi: null, city: 'Location unavailable', level: 'Unavailable', color: '#b2bec3', status: 'unavailable', lat: null, lon: null },
     '/api/v1/health/sedentary': { status: 'active', detection_status: 'unknown', is_sitting: false, duration_minutes: 0, duration_seconds: 0, away_duration_seconds: 0, active_timer: 'none', threshold_minutes: 60 },
@@ -290,7 +290,7 @@ function syntheticShoppingRecommendations(language, regenerate) {
     return {
         status: 'ready', output_language: language, cache_key: `synthetic-${language}`,
         from_cache: !regenerate, dismissed_count: 0,
-        recommendation_groups: runsRecoveryCase('purchase-restore') || runsRecoveryCase('purchase-language') ? [{
+        recommendation_groups: runsRecoveryCase('purchase-restore') || runsRecoveryCase('purchase-language') || recoveryCase === 'expanded' ? [{
             key: 'practical', title: english ? 'Synthetic practical' : '合成实用建议', items: [recommendation],
         }] : [],
     };
@@ -710,6 +710,26 @@ async function takePendingDiscovery() {
     throw new Error('The synthetic provider discovery request did not arrive');
 }
 
+async function pressKey(key, code, windowsVirtualKeyCode) {
+    for (const type of ['keyDown', 'keyUp']) {
+        await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+    }
+}
+
+const escapeOverlay = () => pressKey('Escape', 'Escape', 27);
+
+async function checkDeleteDialog() {
+    const trigger = '.settings-provider-editor-actions button.danger';
+    await click(trigger);
+    await waitFor('safe default in delete confirmation', () => document.activeElement.matches('.glass-confirm[open] button:not([data-confirm-action])')
+        && document.querySelector('.glass-confirm[open]').innerText.includes('Alpha Provider'));
+    await escapeOverlay();
+    await waitFor('dismissal returns focus to delete', selector => !document.querySelector('.glass-confirm[open]')
+        && document.activeElement.matches(selector), trigger);
+    assert.equal(await evaluate(() => document.querySelectorAll('.settings-provider-name').length), 2);
+    await click(trigger);
+}
+
 async function exerciseProviderSettings() {
     await resetProviderSettings();
     await editSettingsInput('Provider Route', 'alpha-renamed');
@@ -768,9 +788,8 @@ async function exerciseProviderSettings() {
         await click('.settings-icon-button[title="Refresh Models"]');
         const respond = await takePendingDiscovery();
         if (edit === 'delete') {
-            // Only the native confirmation boundary is replaced; real React deletion runs.
-            await evaluate(() => { window.confirm = () => true; });
-            await click('.settings-provider-editor-actions button', 'Delete');
+            await checkDeleteDialog();
+            await click('.glass-confirm[open] [data-confirm-action]');
         } else if (edit === 'endpoint') await editSettingsInput('Base URL', 'https://changed.invalid/v1');
         else await editSettingsInput('Provider Route', 'alpha-renamed');
         respond({ models: ['late-model'], model_capabilities: { 'late-model': [] } });
@@ -791,6 +810,366 @@ async function exerciseProviderSettings() {
     assert.deepEqual(providerConfig.providers.alpha.model_capabilities, { 'alpha-refreshed': ['temperature', 'top_p'] });
     console.log('PASS discovered model capabilities are submitted and survive the saved state');
     await click('.settings-sidebar button', 'General');
+}
+
+async function verifyAppearanceSave() {
+    await evaluate(() => {
+        const slider = document.querySelector('#settings-font-size');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, '150');
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('#settings-reduce-transparency');
+    await waitFor('live preview only', () => getComputedStyle(document.querySelector('.appearance-preview span')).fontSize === '24px'
+        && getComputedStyle(document.documentElement).fontSize === '16px');
+    await click('.settings-save-button');
+    await waitFor('applied appearance', () => document.documentElement.style.fontSize === '150%'
+        && document.documentElement.dataset.reduceTransparency === 'true');
+    assert.equal(settings.font_size_percent, 150);
+    assert.equal(settings.reduce_transparency, true);
+}
+
+async function verifyAppearanceReload() {
+    await waitFor('saved appearance after reopen', () => document.querySelector('#settings-font-size')?.value === '150'
+        && document.querySelector('#settings-reduce-transparency')?.checked
+        && getComputedStyle(document.documentElement).fontSize === '24px'
+        && getComputedStyle(document.querySelector('.appearance-preview span')).fontSize === '24px'
+        && getComputedStyle(document.querySelector('.app-header')).backdropFilter === 'none');
+}
+
+async function resetAppearance() {
+    await click('.appearance-reset');
+    await click('#settings-reduce-transparency');
+    await click('.settings-save-button');
+    await waitFor('restore default scale', () => document.documentElement.style.fontSize === '100%'
+        && document.documentElement.dataset.reduceTransparency === 'false');
+    await waitForNetworkIdle();
+}
+
+// Use only the isolated fixtures above, including for optional design previews.
+async function checkAppearanceLayout(name, width) {
+    const { debugger: debug } = window.webContents;
+    await debug.sendCommand('Emulation.setDeviceMetricsOverride', {
+        width, height: 1000, screenWidth: width, screenHeight: 1000, deviceScaleFactor: 1, mobile: false,
+    });
+    await evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const layout = await evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const controls = ['.app-nav-shell', '.app-language-control', '.settings-entry-button', '.theme-toggle'].map(box);
+        const rail = box('.app-nav');
+        const link = document.querySelector('.app-nav [aria-current]')?.getBoundingClientRect();
+        return {
+            heights: controls.map(rect => rect.height),
+            centers: controls.map(rect => rect.y + rect.height / 2),
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            dashboard: [...document.querySelectorAll('.dashboard-media-card, .dashboard-stat-card')].map(item => {
+                const rect = item.getBoundingClientRect();
+                return [rect.left, rect.right];
+            }),
+            quickButtons: [...document.querySelectorAll('.dashboard-quick-button, .dashboard-activity-date, .dashboard-media-privacy')].map(item => item.getBoundingClientRect().height),
+            visible: !link || (link.left >= rail.left - 1 && link.right <= rail.right + 1),
+            backdrop: getComputedStyle(document.querySelector('.app-header')).backdropFilter,
+        };
+    });
+    console.log('LAYOUT', name, JSON.stringify({ ...layout, dashboard: undefined }));
+    await capturePreview(name);
+    const spread = values => Math.max(...values) - Math.min(...values);
+    assert.ok(spread(layout.heights) < 1, 'Header controls should have matching heights.');
+    const twoRows = layout.centers[0] > layout.centers[1] + layout.heights[0];
+    assert.ok(spread(layout.centers.slice(twoRows ? 1 : 0)) < 1, 'Header controls must be centered on each row.');
+    if (name.startsWith('dashboard') && width >= 1200) {
+        const [first, second, third] = layout.dashboard;
+        assert.deepEqual(layout.dashboard, [first, second, third, first, second, third, first, second, third]);
+        assert.ok(spread(layout.quickButtons) < 1, 'Media, toolbar, and date controls must have the same height.');
+    }
+    assert.ok(layout.overflow <= 1, 'The viewport must not scroll horizontally.');
+    assert.ok(layout.visible, 'The selected page must be visible in the navigation rail.');
+    if (settings.reduce_transparency) assert.equal(layout.backdrop, 'none');
+}
+
+async function capturePreview(name) {
+    const output = process.env.VANTAGE_UI_PREVIEW_DIR;
+    if (!output) return;
+    await delay(300);
+    const image = await window.webContents.capturePage();
+    assert.ok(!image.isEmpty());
+    fs.writeFileSync(path.join(output, name + '.png'), image.toPNG());
+}
+
+async function checkMenu(selector, name, shadow = false) {
+    await waitFor(name + ' ready', (selector, shadow) => {
+        const root = shadow ? document.querySelector('.never-stop-page-host').shadowRoot : document;
+        const select = root.querySelector(selector);
+        return select?.matches(':enabled') && select.selectedOptions.length === 1;
+    }, selector, shadow);
+    const before = await evaluate((selector, shadow) => {
+        const root = shadow ? document.querySelector('.never-stop-page-host').shadowRoot : document;
+        const select = root.querySelector(selector);
+        select.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const box = select.getBoundingClientRect();
+        return { value: select.value, appearance: getComputedStyle(select).appearance, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }, selector, shadow);
+    assert.equal(before.appearance, 'base-select', name);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+        await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+            type, x: before.x, y: before.y, button: 'left', clickCount: 1,
+        });
+    }
+    await waitFor(name + ' open', (selector, shadow) => {
+        const root = shadow ? document.querySelector('.never-stop-page-host').shadowRoot : document;
+        return root.querySelector(selector).matches(':open');
+    }, selector, shadow);
+    await capturePreview(name);
+    const menu = await evaluate((selector, shadow) => {
+        const root = shadow ? document.querySelector('.never-stop-page-host').shadowRoot : document;
+        const select = root.querySelector(selector);
+        const picker = getComputedStyle(select, '::picker(select)');
+        const item = select.selectedOptions[0];
+        const box = item.getBoundingClientRect();
+        return { appearance: picker.appearance, backdrop: picker.backdropFilter, radius: picker.borderRadius,
+            visible: box.height > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight };
+    }, selector, shadow);
+    console.log('MENU', name, JSON.stringify(menu));
+    assert.equal(menu.appearance, 'base-select');
+    assert.ok(menu.visible);
+    if (settings.reduce_transparency) assert.equal(menu.backdrop, 'none');
+    await escapeOverlay();
+    await waitFor(name + ' unchanged on Escape', (selector, shadow, value) => {
+        const root = shadow ? document.querySelector('.never-stop-page-host').shadowRoot : document;
+        const select = root.querySelector(selector);
+        return !select.matches(':open') && select.value === value;
+    }, selector, shadow, before.value);
+}
+
+async function checkCalendar(name) {
+    await click('button.dashboard-activity-date');
+    await waitFor('focused calendar', () => document.activeElement.matches('.dashboard-activity-calendar:popover-open [data-calendar-day][aria-pressed=true]'));
+    await capturePreview(name);
+    const rect = await evaluate(() => {
+        const popover = document.querySelector('.dashboard-activity-calendar');
+        const { top, left, bottom, right } = popover.getBoundingClientRect();
+        return { top, left, bottom, right, overflow: popover.scrollWidth - popover.clientWidth,
+            scroll: popover.scrollHeight - popover.clientHeight, motion: getComputedStyle(popover).animationName,
+            visible: top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth };
+    });
+    console.log('CALENDAR', name, JSON.stringify(rect));
+    assert.ok(rect.visible && rect.overflow <= 1 && rect.scroll <= 1, 'All calendar controls must fit in a desktop window.');
+    if (name === 'calendar-compact') assert.equal(rect.motion, 'none');
+    await pressKey('ArrowLeft', 'ArrowLeft', 37);
+    await waitFor('calendar keyboard movement', () => document.activeElement.matches('[data-calendar-day][aria-pressed=false]'));
+    await escapeOverlay();
+    await waitFor('calendar dismissed', () => !document.querySelector('.dashboard-activity-calendar:popover-open')
+        && document.activeElement.matches('button.dashboard-activity-date'));
+}
+
+async function checkNeverStopOverlays() {
+    await navigate('never-stop', '.never-stop-page-host');
+    await waitFor('Never Stop loaded', () => !!document.querySelector('.never-stop-page-host')?.shadowRoot?.querySelector('.sidebar-bottom'));
+    const activate = selector => evaluate(selector => {
+        const button = document.querySelector('.never-stop-page-host').shadowRoot.querySelector(selector);
+        button.focus();
+        button.click();
+    }, selector);
+    const expect = selector => waitFor('Never Stop ' + selector, selector =>
+        !!document.querySelector('.never-stop-page-host').shadowRoot.querySelector(selector), selector);
+    const dismiss = async () => {
+        await escapeOverlay();
+        await waitFor('Never Stop overlay closed', () => !document.querySelector('.never-stop-page-host').shadowRoot.querySelector('dialog[open]'));
+    };
+    await activate('button[aria-label="添加项目"]');
+    await expect('dialog.modal:modal select');
+    await checkMenu('dialog.modal select', 'never-stop-select', true);
+    await expect('dialog.modal:modal');
+    await dismiss();
+    await activate('.sidebar-bottom button:nth-child(2)');
+    await expect('dialog.drawer:modal .toolbar button');
+    await activate('dialog.drawer .toolbar button');
+    await expect('dialog.drawer #resource-editor');
+    await capturePreview('never-stop-resource');
+    await dismiss();
+    await activate('.sidebar-bottom button:nth-child(3)');
+    await expect('dialog.drawer:modal .reminder-time');
+    await checkMenu('.time-parts select:first-child', 'never-stop-hour', true);
+    await checkMenu('.time-parts select:last-child', 'never-stop-minute', true);
+    await dismiss();
+}
+
+async function checkInlineDetails() {
+    await navigate('body-analysis', '.app-main', 'Body Analysis');
+    await checkMenu('form.glass-panel select:has(option[value="onnx"])', 'face-method');
+    await click('.app-main nav.glass-segments button', 'Leg Hair');
+    await click('.body-quality-disclosure summary');
+    await waitFor('record quality detail', () => document.querySelector('.body-quality-disclosure[open]')?.innerText.includes('Synthetic lighting'));
+    await evaluate(() => document.querySelector('.body-quality-disclosure').scrollIntoView({ block: 'center' }));
+    await capturePreview('body-quality');
+    await navigate('expense-sheet', '.expense-sheet', 'Expense Sheet');
+    await checkMenu('.expense-purchase-controls select', 'expense-model');
+    await checkMenu('.expense-purchase-controls label:nth-of-type(3) select', 'expense-reasoning');
+    await click('.expense-purchase-item .expense-purchase-dismiss-button');
+    await click('.expense-purchase-show-dismissed');
+    await waitFor('dismissed purchase expanded', () => document.querySelector('.expense-purchase-show-dismissed')?.ariaExpanded === 'true'
+        && document.querySelector('.expense-purchase-dismissed-list')?.innerText.includes('Synthetic desk lamp'));
+    await capturePreview('purchase-details');
+    await click('.expense-purchase-show-dismissed');
+    await waitFor('dismissed items collapsed', () => document.querySelector('.expense-purchase-dismissed-list')?.hidden);
+    await navigate('plots', '.app-main', 'Synthetic sleep chart');
+    await click('.plot-warning-toggle');
+    await waitFor('additional chart warning', () => document.querySelector('.plot-warning-toggle')?.ariaExpanded === 'true'
+        && document.querySelector('.plot-warning-list')?.innerText.includes('Synthetic warning 3'));
+    await evaluate(() => document.querySelector('.plot-warning-toggle').scrollIntoView({ block: 'center' }));
+    await capturePreview('plot-warnings');
+    await click('.plot-warning-toggle');
+    await waitFor('chart painted', () => !!document.querySelector('#plot-running canvas'));
+    const point = await evaluate(() => {
+        const canvas = document.querySelector('#plot-running canvas');
+        canvas.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const rect = canvas.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+    await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    await waitFor('chart popover', () => [...document.querySelectorAll('#plot-running .vantage-chart-tooltip')].some(tip =>
+        getComputedStyle(tip).visibility === 'visible' && tip.getBoundingClientRect().height > 0 && tip.innerText.includes('HRC')));
+    await capturePreview('chart-popover');
+}
+
+async function previewExpanded() {
+    await createWindow();
+    await expectStep(1);
+    await checkMenu('select.onboarding-input', 'welcome-language');
+    await click('.onboarding-actions button', 'Continue');
+    await expectStep(2);
+    await checkMenu('select.onboarding-input', 'welcome-provider');
+    await closeWindow();
+
+    onboardingCompleted = true;
+    previousInterrupted = false;
+    providerConfig = syntheticProviders();
+    providerConfig.providers.alpha.models.push('Synthetic-' + 'LongModelName'.repeat(10));
+    readFixtures['/api/v1/models'].providers = Object.values(providerConfig.providers).map(({ name, route, models }) => ({ name, route, models }));
+    readFixtures['/api/v1/models'].default_model = 'alpha-model';
+    readFixtures['/api/v1/body-analysis/status'] = { status: 'ready', last_report_available: true };
+    readFixtures['/api/v1/body-analysis/report'] = { complete: true, schema_version: 1,
+        leg: { records: [{ file_name: 'example.jpg', quality_flags: ['Synthetic lighting'] }], trend: [] } };
+    for (const n of [2, 3]) {
+        readFixtures['/api/v1/plots/data'].warnings.push({
+            id: 'synthetic-' + n, title: 'Synthetic warning ' + n, message: 'Sample diagnostic',
+        });
+    }
+    readFixtures['/api/v1/chat/context'].messages = [{ role: 'user', content: 'Synthetic test message' }];
+    Object.assign(settings, { display_language: 'en-US', theme: 'light', theme_mode: 'light' });
+    await createWindow();
+    await waitFor('toolbar', () => document.querySelectorAll('.app-nav a').length === 9);
+    await navigate('dashboard', '.dashboard-page');
+    await checkMenu('.app-language-select', 'language-light');
+    await checkCalendar('calendar-light');
+    await openSettings();
+    await click('.settings-sidebar button', 'AI Provider');
+    await checkDeleteDialog();
+    await capturePreview('provider-confirm');
+    await click('.glass-confirm[open] button', 'Cancel');
+    await checkMenu('select.settings-provider-model-select', 'provider-model');
+    await navigate('system-logs', '.app-main', 'Synthetic unified UI smoke is ready');
+    await checkMenu('.glass-panel select:has(option[value="warning"])', 'log-severity');
+    await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+    await checkMenu('.action-plan-picker:not(.action-plan-effort) select', 'plan-model');
+    await checkMenu('.action-plan-effort select', 'plan-reasoning');
+    await checkMenu('.action-plan-panel-bar:has(.plan-chat-title) select', 'chat-model');
+    await click('.plan-chat-clear');
+    await waitFor('chat confirmation', () => document.querySelector('.glass-confirm[open]')?.innerText.includes('Clear chat history'));
+    await capturePreview('chat-confirm');
+    await click('.glass-confirm[open] button', 'Cancel');
+    assert.ok(!calls.some(call => call.pathname === '/api/v1/chat/context' && call.method === 'DELETE'));
+    await navigate('clothing-fit', '.clothing-fit', 'Clothing sizes & fitting evidence');
+    for (const part of ['component', 'length_basis', 'sleeve_basis', 'feedback_scope']) {
+        await checkMenu('.clothing-fit select[name="' + part + '"]', 'clothing-' + part);
+    }
+    await click('.clothing-original-disclosure > summary');
+    await waitFor('expanded original data', () => !!document.querySelector('.clothing-original-disclosure[open] .disclosure-content'));
+    await evaluate(() => document.querySelector('.clothing-original-disclosure').scrollIntoView({ block: 'center' }));
+    await capturePreview('clothing-details');
+    await click('.theme-toggle');
+    await waitFor('dark appearance', () => document.documentElement.dataset.theme === 'dark');
+    await checkInlineDetails();
+    await checkNeverStopOverlays();
+    await openSettings();
+    await checkMenu('select.settings-input', 'settings-language');
+    await checkMenu('.settings-chinese-font-select', 'font-dark');
+    await verifyAppearanceSave();
+    await navigate('dashboard', '.dashboard-page');
+    await checkAppearanceLayout('dashboard-accessible', 1024);
+    await checkMenu('.app-language-select', 'language-large');
+    await checkCalendar('calendar-large');
+    const debug = window.webContents.debugger;
+    await debug.sendCommand('Emulation.setDeviceMetricsOverride', {
+        width: 1000, height: 700, screenWidth: 1000, screenHeight: 700, deviceScaleFactor: 1, mobile: false,
+    });
+    await debug.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await checkCalendar('calendar-compact');
+    await checkMenu('.app-language-select', 'language-compact');
+    await click('button.dashboard-activity-date');
+    await waitFor('calendar reopened', () => !!document.querySelector('[data-calendar-day][aria-pressed=true]'));
+    await click('[data-calendar-nav="previous-month"]');
+    await waitFor('previous month ready', () => !document.querySelector('[data-calendar-day][aria-pressed=true]'));
+    const date = await evaluate(() => document.querySelector('[data-calendar-day]').dataset.calendarDay);
+    await click('[data-calendar-day]');
+    await waitFor('day selection applies to the timeline', day =>
+        !document.querySelector('.dashboard-activity-calendar:popover-open')
+        && document.querySelector('.dashboard-activity-timeline')?.dataset.timelineDate === day
+        && document.querySelector('.dashboard-activity-segment[data-start-minute="63"]'), date);
+    await debug.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await waitFor('high contrast uses native menus', () => getComputedStyle(document.querySelector('.app-language-select')).appearance !== 'base-select');
+    await checkCalendar('calendar-high-contrast');
+    console.log('PASS expanded controls, safe dismissal, nested menus, compact layout, accessibility modes and day selection');
+    await checkErrors();
+}
+
+async function previewAppearance() {
+    onboardingCompleted = true;
+    previousInterrupted = false;
+    providerConfig = syntheticProviders();
+    Object.assign(settings, { display_language: 'zh-CN', theme: 'light', theme_mode: 'light' });
+    await createWindow();
+    await waitFor('toolbar', () => document.querySelectorAll('.app-nav a').length === 9);
+    await navigate('dashboard', '.dashboard-page');
+    await checkAppearanceLayout('dashboard-light', 1440);
+    await checkAppearanceLayout('dashboard-compact', 1000);
+    await checkAppearanceLayout('dashboard-expanded', 1440);
+    assert.equal(await evaluate(() => document.querySelector('.app-header').dataset.stacked), 'false');
+    await openSettings();
+    await checkAppearanceLayout('settings-light', 1440);
+    await click('.theme-toggle');
+    await waitFor('dark appearance', () => document.documentElement.dataset.theme === 'dark');
+    await navigate('dashboard', '.dashboard-page');
+    await checkAppearanceLayout('dashboard-dark', 1440);
+    await selectDisplayLanguage('en-US');
+    await click('.theme-toggle');
+    await waitFor('English light dashboard', () => document.documentElement.dataset.theme === 'light'
+        && document.querySelector('.dashboard-title')?.textContent.includes('System Dashboard'));
+    await checkAppearanceLayout('dashboard-english', 1920);
+    await openSettings();
+    await checkAppearanceLayout('settings-english', 1400);
+    await click('.theme-toggle');
+    await waitFor('English dark toolbar', () => document.documentElement.dataset.theme === 'dark');
+    await checkAppearanceLayout('settings-dark', 1280);
+    await verifyAppearanceSave();
+    await closeWindow();
+    await createWindow();
+    await openSettings();
+    await verifyAppearanceReload();
+    await checkAppearanceLayout('settings-large', 1024);
+    await navigate('dashboard', '.dashboard-page');
+    await checkAppearanceLayout('dashboard-large', 1280);
+    await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+    await checkAppearanceLayout('plan-large', 1280);
+    await checkAppearanceLayout('plan-compact', 860);
+    await openSettings();
+    await resetAppearance();
+    await navigate('action-plan', '.app-main', 'Synthetic smoke action plan');
+    await checkAppearanceLayout('plan-dark', 1440);
+    await checkAppearanceLayout('plan-wide', 1920);
+    await checkErrors();
 }
 
 async function exerciseUi() {
@@ -901,6 +1280,7 @@ async function exerciseUi() {
 
     await navigate('dashboard', '.dashboard-page', 'System Dashboard');
     await waitFor('synthetic dashboard data', () => document.querySelector('.dashboard-page')?.innerText.includes('12%'));
+    await waitFor('independent CPU/GPU temperatures', () => document.querySelector('.dashboard-stats-grid')?.innerText.includes('CPU temp: Unavailable · GPU temp: 52.3 °C'));
     if (runsRecoveryCase('activity-timeline')) {
         const activity = '.dashboard-activity-segment[data-start-minute="555"]';
         const present = '.dashboard-activity-presence[data-start-minute="660"]';
@@ -1409,7 +1789,7 @@ async function exerciseUi() {
         theme: document.querySelector('.settings-segmented .is-active')?.textContent,
         login: document.querySelector('.settings-checkbox-row input')?.checked,
     })), { theme: 'Light', login: true }, 'Preview must preserve theme and other unsaved edits');
-    await click('.settings-save-button');
+    await verifyAppearanceSave();
     await waitFor('saved light theme', () => document.documentElement.dataset.theme === 'light');
     assert.equal(settings.theme_mode, 'light');
     assert.equal(settings.launch_at_login, true);
@@ -1422,6 +1802,9 @@ async function exerciseUi() {
     await waitFor('clean startup diagnostics status fetched', () => !document.querySelector('.crash-diagnostics-notice'));
     await openSettings();
     await waitFor('saved settings survive window reopen', () => document.querySelector('.settings-segmented .is-active')?.textContent === 'Light');
+    await verifyAppearanceReload();
+    await resetAppearance();
+    console.log('PASS text size preview, reduced transparency, save, reopen and restore');
     await checkErrors();
     assert.ok(nativeCalls.themes.includes('light'));
     for (const pathname of Object.keys(readFixtures).filter(name => name !== '/api/v1/usage')) {
@@ -1784,7 +2167,9 @@ app.whenReady().then(async () => {
         forbiddenNetwork.push(details.url);
         callback({ cancel: true });
     });
-    await exerciseUi();
+    if (recoveryCase === 'appearance') await previewAppearance();
+    else if (recoveryCase === 'expanded') await previewExpanded();
+    else await exerciseUi();
     await finish(0);
 }).catch(async error => {
     console.error(error);
