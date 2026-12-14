@@ -9,6 +9,8 @@ import {
   Database,
   Clock,
   Calendar,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Monitor,
   Wind,
@@ -218,265 +220,63 @@ export default function Dashboard({ isVisible = false }) {
 
   const storageForecastPresentation = getStorageForecastPresentation(stats?.storage_forecast);
   const focusStatusPresentation = getFocusStatusPresentation(healthStats);
+  const toggleMediaPrivacy = () => setMediaPrivacyRevealed((prev) => !prev);
 
   return (
     <div className="dashboard-page">
       <div className="glass-panel dashboard-top-row">
-        <div>
-          <h2
-            style={{
-              margin: 0,
-              fontSize: '1.5rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.8rem',
-            }}
-          >
-            <Activity color="var(--primary-color)" size={24} />
-            {t('dashboard.title')}
-          </h2>
-          <div className="dashboard-actions">
-            <button
-              className="dashboard-quick-button"
-              onClick={() => openFolder('photo')}
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                border: '1px solid rgba(255,255,255,0.2)',
-                color: 'var(--text-primary)',
-                padding: '0.3rem 0.8rem',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontSize: '0.8rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-              }}
-            >
-              <ImageIcon size={14} />
-              {t('dashboard.open_photos')}
-            </button>
-            <button
-              className="dashboard-quick-button"
-              onClick={() => openFolder('screenshot')}
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                border: '1px solid rgba(255,255,255,0.2)',
-                color: 'var(--text-primary)',
-                padding: '0.3rem 0.8rem',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontSize: '0.8rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-              }}
-            >
-              <Monitor size={14} />
-              {t('dashboard.open_screenshots')}
-            </button>
-          </div>
-          {folderStatus ? (
-            <div style={{ marginTop: '0.5rem', color: 'var(--warning-color, #f59e0b)', fontSize: '0.85rem' }}>
-              {folderStatus}
-            </div>
-          ) : null}
+        <h2 className="dashboard-title">
+          <Activity aria-hidden="true" />
+          {t('dashboard.title')}
+        </h2>
+        <div className="dashboard-actions">
+          <button type="button" className="dashboard-quick-button" onClick={() => openFolder('photo')}>
+            <ImageIcon aria-hidden="true" />
+            {t('dashboard.open_photos')}
+          </button>
+          <button type="button" className="dashboard-quick-button" onClick={() => openFolder('screenshot')}>
+            <Monitor aria-hidden="true" />
+            {t('dashboard.open_screenshots')}
+          </button>
         </div>
-
         <div className="dashboard-clock-group">
-          <div
-            style={{
-              fontSize: '1.6rem',
-              fontWeight: 'bold',
-              fontFamily: 'var(--font-mono)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.8rem',
-            }}
-          >
-            <Clock size={24} color="var(--text-muted)" />
+          <div className="dashboard-clock" style={{ fontFamily: 'var(--font-mono)' }}>
+            <Clock aria-hidden="true" />
             {time.toLocaleTimeString(effectiveLanguage)}
           </div>
-          <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Calendar size={18} />
+          <div className="dashboard-date">
+            <Calendar aria-hidden="true" />
             {time.toLocaleDateString(effectiveLanguage)}
           </div>
         </div>
+        {folderStatus && <div className="dashboard-folder-status" role="status">{folderStatus}</div>}
       </div>
 
       <DashboardActivityTimeline time={time} isVisible={isVisible} />
 
       <div className="dashboard-media-grid">
-        <div
-          className="glass-panel"
-          style={{
-            padding: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            aspectRatio: '16/9',
-            overflow: 'hidden',
-            width: '100%',
-            position: 'relative',
-          }}
-        >
-          <div
-            style={{
-              padding: '0.8rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: '0.9rem',
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              zIndex: 10,
-              background: 'linear-gradient(to bottom, rgba(0,0,0,0.8), transparent)',
-              width: '100%',
-            }}
-          >
-            <ImageIcon size={16} />
-            {t('dashboard.latest_photo')}
-          </div>
-          <div style={{ flex: 1, background: '#000', position: 'relative' }}>
-            {latestImages.photo && mediaPrivacyRevealed ? (
-              <img src={latestImages.photo} alt={t('dashboard.latest_photo_alt')} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-            ) : (
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#666',
-                  flexDirection: 'column',
-                  gap: '0.6rem',
-                  textAlign: 'center',
-                  padding: '1rem',
-                }}
-              >
-                <span>{latestImages.photo ? t('dashboard.media.hidden') : t('dashboard.no_data')}</span>
-                {latestImages.photo ? <small>{t('dashboard.media.hidden_detail')}</small> : null}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="dashboard-media-privacy"
-            onClick={() => setMediaPrivacyRevealed((prev) => !prev)}
-          >
-            {mediaPrivacyRevealed ? t('dashboard.media.hide') : t('dashboard.media.show')}
-          </button>
-        </div>
-
-        <div
-          className="glass-panel"
-          style={{
-            padding: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            aspectRatio: '16/9',
-            overflow: 'hidden',
-            width: '100%',
-            position: 'relative',
-            border: '1px solid var(--primary-color)',
-            boxShadow: '0 0 15px rgba(0, 120, 215, 0.2)',
-          }}
-        >
-          <div
-            style={{
-              padding: '0.8rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: '0.9rem',
-              fontWeight: 600,
-              color: 'var(--primary-color)',
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              zIndex: 10,
-              background: 'linear-gradient(to bottom, rgba(0,0,0,0.8), transparent)',
-              width: '100%',
-            }}
-          >
-            <Activity size={16} />
-            {t('dashboard.camera_feed')}
-          </div>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <CameraFeed isVisible={isVisible} privacyRevealed={mediaPrivacyRevealed} />
-          </div>
-        </div>
-
-        <div
-          className="glass-panel"
-          style={{
-            padding: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            aspectRatio: '16/9',
-            overflow: 'hidden',
-            width: '100%',
-            position: 'relative',
-          }}
-        >
-          <div
-            style={{
-              padding: '0.8rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: '0.9rem',
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              zIndex: 10,
-              background: 'linear-gradient(to bottom, rgba(0,0,0,0.8), transparent)',
-              width: '100%',
-            }}
-          >
-            <Monitor size={16} />
-            {t('dashboard.latest_screenshot')}
-          </div>
-          <div style={{ flex: 1, background: '#000', position: 'relative' }}>
-            {latestImages.screenshot && mediaPrivacyRevealed ? (
-              <img src={latestImages.screenshot} alt={t('dashboard.latest_screenshot_alt')} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-            ) : (
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#666',
-                  flexDirection: 'column',
-                  gap: '0.6rem',
-                  textAlign: 'center',
-                  padding: '1rem',
-                }}
-              >
-                <span>{latestImages.screenshot ? t('dashboard.media.hidden') : t('dashboard.no_data')}</span>
-                {latestImages.screenshot ? <small>{t('dashboard.media.hidden_detail')}</small> : null}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="dashboard-media-privacy"
-            onClick={() => setMediaPrivacyRevealed((prev) => !prev)}
-          >
-            {mediaPrivacyRevealed ? t('dashboard.media.hide') : t('dashboard.media.show')}
-          </button>
-        </div>
+        <SnapshotCard
+          icon={<ImageIcon aria-hidden="true" />}
+          title={t('dashboard.latest_photo')}
+          image={latestImages.photo}
+          alt={t('dashboard.latest_photo_alt')}
+          revealed={mediaPrivacyRevealed}
+          onToggle={toggleMediaPrivacy}
+        />
+        <CameraFeed isVisible={isVisible} privacyRevealed={mediaPrivacyRevealed} />
+        <SnapshotCard
+          icon={<Monitor aria-hidden="true" />}
+          title={t('dashboard.latest_screenshot')}
+          image={latestImages.screenshot}
+          alt={t('dashboard.latest_screenshot_alt')}
+          revealed={mediaPrivacyRevealed}
+          onToggle={toggleMediaPrivacy}
+        />
       </div>
 
       <div className="dashboard-stats-grid">
         <StatCard
-          icon={<Cpu size={24} color="#a29bfe" />}
+          icon={<Cpu />}
           title={t('dashboard.stat.cpu_usage')}
           value={`${stats?.cpu_usage || 0}%`}
           subValue={t('dashboard.stat.hardware_temperatures', {
@@ -486,21 +286,21 @@ export default function Dashboard({ isVisible = false }) {
           color="#a29bfe"
         />
         <StatCard
-          icon={<Activity size={24} color="#00d2d3" />}
+          icon={<Activity />}
           title={t('dashboard.stat.memory')}
           value={`${stats?.memory_used_gb || 0} GB`}
           subValue={t('dashboard.stat.memory_used', { percent: stats?.memory_percent || 0 })}
           color="#00d2d3"
         />
         <StatCard
-          icon={<HardDrive size={24} color="#ff7675" />}
+          icon={<HardDrive />}
           title={t('dashboard.stat.disk_free')}
           value={`${stats?.disk_free_gb || 0} GB`}
           subValue={t(storageForecastPresentation.remaining.key, storageForecastPresentation.remaining.params)}
           color="#ff7675"
         />
         <StatCard
-          icon={<Database size={24} color="#55efc4" />}
+          icon={<Database />}
           title={t('dashboard.stat.storage_used')}
           value={(() => {
             const mb = stats?.storage_used_mb || 0;
@@ -513,20 +313,15 @@ export default function Dashboard({ isVisible = false }) {
           color="#55efc4"
         />
         <StatCard
-          icon={<Wind size={24} color={aqi?.color || '#b2bec3'} />}
+          icon={<Wind />}
           title={t('dashboard.stat.air_quality')}
           value={aqi?.aqi ?? '--'}
           subValue={aqi ? `${aqi.city} - ${aqi.level}` : t(aqiUnavailable ? 'dashboard.stat.unavailable' : 'dashboard.stat.loading')}
           color={aqi?.color || '#b2bec3'}
-          titleColor={aqi?.color}
+          tintTitle={Boolean(aqi?.color)}
         />
         <StatCard
-          icon={(
-            <Heart
-              size={24}
-              color={focusStatusPresentation.isNearLimit ? '#e74c3c' : '#2ecc71'}
-            />
-          )}
+          icon={<Heart />}
           title={t(focusStatusPresentation.titleKey)}
           value={t(focusStatusPresentation.valueKey, focusStatusPresentation.valueParams)}
           subValue={t(focusStatusPresentation.detailKey, focusStatusPresentation.detailParams)}
@@ -537,23 +332,37 @@ export default function Dashboard({ isVisible = false }) {
   );
 }
 
-function StatCard({ icon, title, value, subValue, color, titleColor }) {
+function SnapshotCard({ icon, title, image, alt, revealed, onToggle }) {
+  const { t } = useDisplayLanguage();
+  const ToggleIcon = revealed ? EyeOff : Eye;
   return (
-    <div className="glass-panel dashboard-stat-card">
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '4px',
-          height: '100%',
-          background: color,
-        }}
-      />
-      <div className="dashboard-stat-header">
-        {icon}
-        <span style={{ fontSize: '0.9rem', fontWeight: 600, color: titleColor || 'inherit' }}>{title}</span>
+    <div className="glass-panel dashboard-media-card">
+      <div className="dashboard-media-heading">
+        <h3>{icon}{title}</h3>
       </div>
+      {image && revealed ? (
+        <img className="dashboard-media-image" src={image} alt={alt} />
+      ) : (
+        <div className="dashboard-media-placeholder">
+          <span>{image ? t('dashboard.media.hidden') : t('dashboard.no_data')}</span>
+          {image && <small>{t('dashboard.media.hidden_detail')}</small>}
+        </div>
+      )}
+      <div className="dashboard-media-footer">
+        <button type="button" className="dashboard-media-privacy" onClick={onToggle}>
+          <ToggleIcon aria-hidden="true" />
+          {revealed ? t('dashboard.media.hide') : t('dashboard.media.show')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ icon, title, value, subValue, color, tintTitle }) {
+  return (
+    <div className="glass-panel dashboard-stat-card" style={{ '--stat-color': color }}>
+      <div className="dashboard-stat-icon" aria-hidden="true">{icon}</div>
+      <div className="dashboard-stat-header" data-tinted={tintTitle || undefined}>{title}</div>
       <div className="dashboard-stat-value">{value}</div>
       {subValue && (
         <div className="dashboard-stat-subvalue" title={subValue}>

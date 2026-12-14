@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { Video } from 'lucide-react';
 import { buildBackendUrl, fetchBackendJson } from '../utils/backendRequest';
 import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
 import { createCameraPreviewLifecycle } from '../utils/cameraPreviewLifecycle.js';
@@ -77,15 +78,14 @@ export default function CameraFeed({ isVisible = false, privacyRevealed = false 
     }, [isVisible]);
 
     return (
-        <div style={{
-            width: '100%',
-            height: '100%',
-            background: '#000',
-            position: 'relative',
-            overflow: 'hidden',
-            borderRadius: '8px'
-        }}>
-            {previewEnabled && preview.phase !== 'idle' ? (
+        <div className="glass-panel dashboard-media-card dashboard-camera">
+            <div className="dashboard-media-heading">
+                <h3><Video aria-hidden="true" />{t('dashboard.camera_feed')}</h3>
+                <div className="camera-feed-status" data-online={status.online}>
+                    {previewLive ? t('camera_feed.live') : (status.online ? t('camera_feed.ready_short') : t('camera_feed.offline'))}
+                </div>
+            </div>
+            {previewEnabled && preview.phase !== 'idle' && (
                 <img
                     ref={imageRef}
                     key={`${preview.session}:${preview.attempt}`}
@@ -97,14 +97,11 @@ export default function CameraFeed({ isVisible = false, privacyRevealed = false 
                     onError={() => {
                         if (previewRef.current?.session === preview.session) previewRef.current.lifecycle.failed(preview.attempt);
                     }}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    className="dashboard-media-image"
                 />
-            ) : (
-                <div style={{
-                    width: '100%', height: '100%',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'var(--text-muted)'
-                }}>
+            )}
+            {!previewEnabled && (
+                <div className="dashboard-media-placeholder">
                     {status.online && isVisible && !privacyRevealed
                         ? t('camera_feed.show_stream')
                         : (status.online ? t('camera_feed.ready') : t('camera_feed.disconnected'))}
@@ -112,7 +109,7 @@ export default function CameraFeed({ isVisible = false, privacyRevealed = false 
             )}
 
             {previewEnabled && preview.phase !== 'live' && (
-                <div className="camera-preview-recovery" style={{ position: 'absolute', inset: '40% 0 auto', textAlign: 'center', color: '#ddd' }}>
+                <div className="camera-preview-recovery">
                     <span>{t(preview.phase === 'failed' ? 'camera_feed.stream_failed' : 'camera_feed.connecting')}</span>
                     {preview.phase === 'failed' && (
                         <button onClick={() => setRetryGeneration(value => value + 1)}>{t('camera_feed.retry')}</button>
@@ -120,84 +117,36 @@ export default function CameraFeed({ isVisible = false, privacyRevealed = false 
                 </div>
             )}
 
-            {status.online && isVisible && privacyRevealed && status.camera_frame_dark && (
-                <div className="camera-feed-dark-warning" style={{
-                    position: 'absolute',
-                    left: '10px',
-                    bottom: '10px',
-                    padding: '0.45rem 0.7rem',
-                    borderRadius: '4px',
-                    border: '1px solid rgba(255,255,255,0.16)',
-                    background: 'rgba(0,0,0,0.68)',
-                    color: 'var(--text-secondary)',
-                    fontSize: '0.78rem',
-                    zIndex: 15,
-                    pointerEvents: 'none',
-                }}>
-                    {t('camera_feed.dark_frame')}
-                </div>
-            )}
-
-            {/* Toggle Detection Overlay Button */}
-            {status.online && isVisible && privacyRevealed && (
-                <button
-                    onClick={async () => {
-                        setToggling(true);
-                        try {
-                            const data = await fetchBackendJson('/api/v1/camera/detection/toggle', {
-                                method: 'POST',
-                                retryPolicy: 'mutation',
-                            });
-                            setStatus(prev => ({ ...prev, show_person_box: data.show_person_box }));
-                        } catch (err) {
-                            console.error("Toggle error", err);
-                        }
-                        setToggling(false);
-                    }}
-                    disabled={toggling}
-                    style={{
-                        position: 'absolute',
-                        top: '10px',
-                        left: '10px', // Place it on the opposite side of the LIVE indicator
-                        background: status.show_person_box ? 'rgba(0, 210, 211, 0.2)' : 'rgba(0,0,0,0.6)',
-                        border: `1px solid ${status.show_person_box ? 'var(--accent-color)' : 'rgba(255,255,255,0.2)'}`,
-                        padding: '4px 8px',
-                        borderRadius: '4px',
-                        display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem',
-                        color: status.show_person_box ? 'var(--accent-color)' : '#999',
-                        zIndex: 20,
-                        cursor: toggling ? 'wait' : 'pointer',
-                        transition: 'all 0.2s',
-                        backdropFilter: 'blur(4px)'
-                    }}
-                    title={status.show_person_box ? t('camera_feed.disable_detection') : t('camera_feed.enable_detection')}
-                >
-                    <span style={{
-                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
-                    }}>
+            <div className="dashboard-media-footer">
+                {previewEnabled && status.camera_frame_dark && (
+                    <div className="camera-feed-dark-warning">
+                        {t('camera_feed.dark_frame')}
+                    </div>
+                )}
+                {previewEnabled && (
+                    <button
+                        type="button"
+                        className="camera-detection-toggle"
+                        aria-pressed={status.show_person_box}
+                        onClick={async () => {
+                            setToggling(true);
+                            try {
+                                const data = await fetchBackendJson('/api/v1/camera/detection/toggle', {
+                                    method: 'POST',
+                                    retryPolicy: 'mutation',
+                                });
+                                setStatus(prev => ({ ...prev, show_person_box: data.show_person_box }));
+                            } catch (err) {
+                                console.error("Toggle error", err);
+                            }
+                            setToggling(false);
+                        }}
+                        disabled={toggling}
+                        title={status.show_person_box ? t('camera_feed.disable_detection') : t('camera_feed.enable_detection')}
+                    >
                         {status.show_person_box ? t('camera_feed.detecting') : t('camera_feed.detection_off')}
-                    </span>
-                </button>
-            )}
-
-            {/* Status Indicator Overlay */}
-            <div style={{
-                position: 'absolute',
-                top: '10px',
-                right: '10px',
-                background: 'rgba(0,0,0,0.6)',
-                padding: '4px 8px',
-                borderRadius: '4px',
-                display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem',
-                color: status.online ? 'var(--accent-color)' : '#999',
-                zIndex: 20
-            }}>
-                <span style={{
-                    width: '6px', height: '6px', borderRadius: '50%',
-                    background: status.online ? 'var(--accent-color)' : '#999',
-                    boxShadow: status.online ? '0 0 8px var(--accent-color)' : 'none'
-                }}></span>
-                {previewLive ? t('camera_feed.live') : (status.online ? t('camera_feed.ready_short') : t('camera_feed.offline'))}
+                    </button>
+                )}
             </div>
         </div>
     );

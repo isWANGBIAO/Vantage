@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { calendarKeyDate, calendarMonth, shiftCalendarMonth } from './activityCalendar.js';
 import {
   activityMinuteAtX,
   formatActivityDuration,
@@ -44,6 +45,47 @@ test('date wheel navigates once per detent or trackpad gesture, without momentum
   assert.deepEqual([wheel(-20, 400), wheel(-20, 410), wheel(-20, 420), wheel(-4, 440)], [0, -1, 0, 0]);
   assert.equal(wheel(-45, 680), -1);
   assert.equal(wheel(50, 690), 1);
+});
+
+test('calendar month grid and accessible day names use the selected language and civil dates', () => {
+  const en = calendarMonth('2028-02-23', 'en-US');
+  assert.equal(en.heading, 'February 2028');
+  assert.equal(en.days.length, 29);
+  assert.equal(en.weekdays[en.offset], 'Tue');
+  assert.equal(en.weekdays[0], 'Sun');
+  assert.equal(en.days.at(-1).label, 'Tuesday, February 29, 2028');
+  assert.deepEqual(en.days.filter(day => day.weekend).map(day => day.number), [5, 6, 12, 13, 19, 20, 26, 27]);
+  const zh = calendarMonth('2028-02-29', 'zh-CN');
+  assert.equal(zh.weekdays[zh.offset], '二');
+  assert.equal(zh.weekdays[0], '一');
+  assert.equal(zh.days[0].date, '2028-02-01');
+  assert.match(zh.days[0].label, /星期二/);
+  assert.equal(calendarMonth('0001-01-01', 'en-US').days.at(-1).date, '0001-01-31');
+});
+
+test('month and year navigation handle leap days and never select a future date', () => {
+  const today = '2028-03-02';
+  assert.equal(shiftCalendarMonth('2028-01-31', 1, today), '2028-02-29');
+  assert.equal(shiftCalendarMonth('2028-02-29', -12, today), '2027-02-28');
+  assert.equal(shiftCalendarMonth('2028-02-29', 1, today), today);
+  assert.equal(shiftCalendarMonth('2028-03-01', 1, today), '2028-03-01');
+  assert.equal(shiftCalendarMonth('2027-12-01', 12, today), '2027-12-01');
+  assert.equal(shiftCalendarMonth('0001-01-01', -1, today), '0001-01-01');
+});
+
+test('calendar keyboard navigation uses locale weeks, respects date bounds and leaves activation to the browser', () => {
+  const move = (date, key, shiftKey = false, language = 'en-US') =>
+    calendarKeyDate(date, { key, shiftKey }, '2028-03-01', language);
+  assert.equal(move('2028-03-01', 'ArrowLeft'), '2028-02-29');
+  assert.equal(move('2028-03-01', 'ArrowDown'), '2028-03-01');
+  assert.equal(move('0001-01-01', 'ArrowUp'), '0001-01-01');
+  assert.equal(move('2026-03-08', 'ArrowRight'), '2026-03-09');
+  assert.equal(move('2028-02-29', 'Home'), '2028-02-27');
+  assert.equal(move('2028-02-29', 'Home', false, 'zh-CN'), '2028-02-28');
+  assert.equal(move('2028-02-29', 'End'), '2028-03-01');
+  assert.equal(move('2028-02-29', 'PageUp', true), '2027-02-28');
+  assert.equal(move('2027-12-31', 'PageDown'), '2028-01-31');
+  for (const key of ['Escape', 'Enter', ' ', 'Tab']) assert.equal(move('2028-02-29', key), null);
 });
 
 test('the timeline uses local calendar dates and the complete 24-hour ruler', () => {

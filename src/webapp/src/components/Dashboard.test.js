@@ -13,6 +13,17 @@ test('Dashboard renders the full-width activity row after the clock card and bef
   assert.ok(header >= 0 && header < timeline && timeline < media);
 });
 
+test('both snapshot cards share a private-by-default reveal state with the camera', () => {
+  assert.match(dashboardSource, /\[mediaPrivacyRevealed, setMediaPrivacyRevealed\] = useState\(false\)/);
+  const cards = [...dashboardSource.matchAll(/<SnapshotCard\s+([\s\S]*?)\n\s+\/>/g)];
+  assert.equal(cards.length, 2);
+  for (const [, props] of cards) {
+    assert.match(props, /revealed=\{mediaPrivacyRevealed\}/);
+    assert.match(props, /onToggle=\{toggleMediaPrivacy\}/);
+  }
+  assert.match(dashboardSource, /image && revealed \? \(\s*<img/);
+});
+
 test('Dashboard uses the backend capture forecast instead of HEAD headers or a hard-coded cadence', () => {
   assert.ok(dashboardSource.includes('getStorageForecastPresentation(stats?.storage_forecast)'));
   assert.ok(dashboardSource.includes('t(storageForecastPresentation.remaining.key, storageForecastPresentation.remaining.params)'));

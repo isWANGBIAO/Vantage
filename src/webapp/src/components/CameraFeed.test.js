@@ -30,3 +30,11 @@ test('CameraFeed surfaces dark live frames from backend status', () => {
   assert.equal(cameraFeedSource.includes("top: '50%'"), false);
   assert.equal(cameraFeedSource.includes('&& !status.camera_frame_dark'), false);
 });
+
+test('the camera title and status stay separate from the private detection controls', () => {
+  const [header, footer] = cameraFeedSource.split('className="dashboard-media-footer"');
+  assert.match(header, /className="dashboard-media-heading"/);
+  assert.match(header, /className="camera-feed-status"/);
+  assert.match(footer, /previewEnabled && \(\s*<button[^>]+className="camera-detection-toggle"/);
+  assert.match(footer, /aria-pressed=\{status.show_person_box\}/);
+});

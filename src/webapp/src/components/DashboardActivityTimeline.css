@@ -1,22 +1,24 @@
 .dashboard-activity-timeline {
-  padding: 0.8rem 1.5rem 0.7rem;
+  --activity-diary: #7965ed;
+  padding: .85rem var(--dashboard-inset) .8rem;
   min-width: 0;
   position: relative;
   z-index: 1;
+  container-type: inline-size;
 }
 
 .dashboard-activity-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.45rem 1rem;
   flex-wrap: wrap;
-  margin-bottom: 0.55rem;
+  margin-bottom: .8rem;
 }
 
 .dashboard-activity-heading h3 {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 1rem;
   font-weight: 650;
   color: var(--text-primary);
 }
@@ -25,53 +27,186 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .25rem;
+  gap: .45rem;
   margin-inline-end: auto;
   max-width: 100%;
 }
 
-.dashboard-activity-nav button,
-.dashboard-activity-date {
+.dashboard-activity-nav > button,
+.dashboard-activity-nav > input.dashboard-activity-date {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 1.8rem;
-  padding: .1rem .45rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  min-height: var(--control-height);
+  padding: .25em 1em;
+  border-radius: var(--radius-pill);
   color: var(--text-primary);
-  background: var(--bg-surface);
-  box-shadow: none;
-  font: inherit;
-  font-size: .8rem;
+  background: var(--control-fill);
+  box-shadow: var(--glass-edge);
+  font-size: .85rem;
+  font-weight: 600;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 
-.dashboard-activity-nav button:disabled { opacity: .45; cursor: default; }
-.dashboard-activity-date:focus-within { outline: 2px solid var(--primary-color); }
-.dashboard-activity-date input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
+.dashboard-activity-nav > button:is([data-activity-nav="previous"], [data-activity-nav="next"]) {
+  width: var(--control-height);
+  padding: 0;
+  font-size: 1.4rem;
+  line-height: 1;
 }
-.dashboard-activity-date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
-  cursor: pointer;
+
+.dashboard-activity-nav > button:hover:not(:disabled),
+.dashboard-activity-date[aria-expanded="true"] {
+  color: var(--text-accent);
+  box-shadow: var(--glass-edge), var(--shadow-sm);
+  filter: none;
+}
+
+.dashboard-activity-nav > button:disabled { opacity: .45; cursor: default; }
+.dashboard-activity-date { gap: .45em; max-width: 100%; }
+.dashboard-activity-date svg { flex: none; color: var(--text-secondary); }
+.dashboard-activity-date[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* The native popover is anchored to its activating button, outside scrolling
+   containers. Browsers without anchor layout still center the popover. */
+.dashboard-activity-calendar {
+  position: fixed;
+  width: min(21rem, 100vw - 1.5rem);
+  max-height: calc(100vh - 1.5rem);
+  padding: var(--popover-inset);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--popover-fill);
+  color: var(--text-primary);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: var(--glass-filter);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@supports (position-area: bottom span-all) {
+  .dashboard-activity-calendar {
+    inset: auto;
+    position-area: bottom span-all;
+    position-try-fallbacks: flip-block, --activity-calendar-centered;
+    justify-self: anchor-center;
+    margin: .375rem .75rem;
+    height: max-content;
+  }
+
+  /* A six-week month or enlarged text can be taller than either side
+     of the trigger. Use the full viewport before scrolling the calendar. */
+  @position-try --activity-calendar-centered {
+    position-area: span-all;
+    align-self: center;
+    justify-self: center;
+  }
+}
+
+.activity-calendar-heading,
+.activity-calendar-days {
+  display: grid;
+  align-items: center;
+  text-align: center;
+  padding: .2rem;
+}
+
+.activity-calendar-heading {
+  grid-template-columns: repeat(2, 13%) 1fr repeat(2, 13%);
+  font-size: .92rem;
+  overflow-wrap: anywhere;
+}
+
+.activity-calendar-days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  font-size: .72rem;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.activity-calendar-days span { padding-block: .4em; }
+
+.dashboard-activity-calendar button {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: min(100%, var(--control-height));
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: none;
+  font-size: .875rem;
+  font-weight: 500;
+  outline-offset: -2px;
+}
+
+.dashboard-activity-calendar [data-weekend] { color: var(--text-secondary); }
+.dashboard-activity-calendar [aria-current="date"] {
+  color: var(--text-accent);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.dashboard-activity-calendar [data-calendar-nav="today"] {
+  width: 100%;
+  min-height: var(--control-height);
+  margin-top: .25rem;
+  aspect-ratio: auto;
+  border-radius: var(--popover-radius);
+  color: var(--text-accent);
+  background: var(--control-fill);
+  font-weight: 600;
+}
+
+.dashboard-activity-calendar button:hover:enabled {
+  background: color-mix(in srgb, var(--text-accent) 14%, transparent);
+  box-shadow: none;
+  filter: none;
+}
+
+.dashboard-activity-calendar button[aria-pressed="true"],
+.dashboard-activity-calendar button[aria-pressed="true"]:hover {
+  background: var(--primary-color);
+  color: white;
+  box-shadow: var(--glass-edge);
+  font-weight: 700;
+  outline-color: currentColor;
+}
+
+@media (forced-colors: active) {
+  .dashboard-activity-calendar, .dashboard-activity-tooltip { border: 1px solid CanvasText; }
+  .dashboard-activity-calendar button[aria-pressed="true"] { border: 2px solid Highlight; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-activity-date svg { transition: transform .16s ease; }
+  .dashboard-activity-calendar:popover-open, .dashboard-activity-tooltip {
+    animation: activity-popover-in .15s ease-out;
+  }
+  @keyframes activity-popover-in {
+    from { opacity: 0; scale: .98; }
+  }
 }
 
 .dashboard-activity-time,
 .dashboard-activity-ticks {
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 0.73rem;
+  font-size: .77rem;
   font-variant-numeric: tabular-nums;
+}
+
+.dashboard-activity-time {
+  margin-inline-start: auto;
+  color: var(--text-accent);
+  font-size: .85rem;
+  font-weight: 600;
 }
 
 .dashboard-activity-ruler {
@@ -82,8 +217,9 @@
   --activity-lane-step: 0.9rem;
   position: relative;
   height: calc(var(--activity-lanes) * var(--activity-lane-step));
-  border-radius: 5px;
-  background: var(--bg-surface-hover);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-secondary) 13%, var(--bg-surface));
+  box-shadow: inset 0 1px 2px var(--border-color);
 }
 
 .dashboard-activity-track .dashboard-activity-segment {
@@ -95,8 +231,8 @@
   height: calc(var(--activity-lane-step) - 2px);
   padding: 0;
   min-width: 1px;
-  border-radius: 4px;
-  background: var(--primary-color);
+  border-radius: 5px;
+  background: var(--activity-diary);
   box-shadow: none;
   color: var(--text-primary);
   transition: none;
@@ -109,7 +245,7 @@
   width: var(--activity-width);
   padding: 0;
   min-width: 1px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: color-mix(in srgb, #24b679 42%, var(--bg-surface-hover));
   box-shadow: inset 0 -2px #24b679;
   transition: none;
@@ -134,7 +270,7 @@
 
 .dashboard-activity-track .dashboard-activity-diary-point {
   z-index: 4;
-  --activity-point-color: var(--primary-color);
+  --activity-point-color: var(--activity-diary);
 }
 
 :is(.dashboard-activity-presence-point, .dashboard-activity-diary-point)::before {
@@ -200,7 +336,7 @@
 .dashboard-activity-ticks {
   position: relative;
   height: 1.15rem;
-  margin-top: 0.35rem;
+  margin-top: .45rem;
 }
 
 .dashboard-activity-ticks span {
@@ -219,23 +355,30 @@
   top: calc(100% + 0.22rem);
   transform: translateX(-50%);
   width: min(18rem, 100%);
+  max-height: 40vh;
+  overflow: auto;
+  scrollbar-width: thin;
   display: grid;
   gap: 0.45rem;
-  padding: 0.55rem 0.72rem;
-  border: 1px solid var(--border-hover);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  padding: .7rem .9rem;
+  border-radius: var(--radius-md);
+  background: var(--popover-fill);
   color: var(--text-primary);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: var(--glass-filter);
   font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .dashboard-activity-tooltip-entry {
   display: grid;
   gap: 0.15rem;
+  padding-inline-start: .65rem;
+  border-inline-start: 3px solid var(--activity-diary);
 }
 
+.dashboard-activity-tooltip-entry[data-timeline-detail="presence"] { border-color: #24b679; }
 .dashboard-activity-tooltip span,
 .dashboard-activity-status {
   color: var(--text-secondary);
@@ -246,6 +389,24 @@
   margin-top: 0.22rem;
 }
 
-@media (max-width: 640px) {
-  .dashboard-activity-timeline { padding-inline: 1rem; }
+@container (max-width: 24rem) {
+  .dashboard-activity-nav {
+    order: 1;
+    display: grid;
+    width: 100%;
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .dashboard-activity-date {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    text-align: center;
+  }
+
+  .dashboard-activity-nav [data-activity-nav="next"] { grid-area: 2 / 3; }
+  .dashboard-activity-nav [data-activity-nav="today"] { grid-area: 2 / 2; }
+}
+
+@container (max-width: 16rem) {
+  .dashboard-activity-ticks span:is(:nth-child(2), :nth-last-child(2)) { display: none; }
 }
