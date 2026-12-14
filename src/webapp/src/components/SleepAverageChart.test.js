@@ -23,10 +23,11 @@ test('sleep mode buttons remain interactive independently of settings transport'
   assert.match(component, /data-preference-state=/);
 });
 
-test('sleep chart snapshots the current zoom before mode changes', () => {
+test('sleep chart restores its current zoom on mode or typography changes', () => {
   assert.match(component, /datazoom: captureZoom/);
   assert.match(component, /captureZoom\(\);/);
-  assert.match(component, /start: saved.start, end: saved.end/);
+  assert.match(component, /useContext\(FontFamilyContext\)/);
+  assert.match(component, /preservePlotZoom\(overlays, zoomRef\.current\)/);
 });
 
 test('bundled ECharts includes custom monthly segments and historical reference lines', () => {

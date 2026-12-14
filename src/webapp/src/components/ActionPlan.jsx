@@ -58,6 +58,7 @@ import {
   isActionPlanJobResultCurrent,
 } from '../utils/actionPlanJobs';
 import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
+import './ActionPlanControls.css';
 
 const { MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES } = automationLimits;
 const COPY_FEEDBACK_DURATION_MS = 1500;
@@ -876,19 +877,8 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
         boxSizing: 'border-box',
       }}
     >
-      <div
-        className="glass-panel"
-        style={{
-          padding: '1rem 1.5rem',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '1rem',
-          flexWrap: 'wrap',
-          flexShrink: 0,
-        }}
-      >
-        <div>
+      <div className="glass-panel action-plan-toolbar">
+        <div className="action-plan-overview">
           <h2
             style={{
               margin: 0,
@@ -904,19 +894,19 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
             {t('action_plan.subtitle')}
           </p>
-          <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.85rem', marginTop: '0.5rem' }}>
+          <label className="action-plan-interval">
             {t('action_plan.auto.interval')}
             <input type="number" min="0" max={MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES} step="1" value={intervalDraft}
               disabled={savingInterval || checkIntervalMinutes === null}
               onChange={(event) => setIntervalDraft(event.target.value)}
               onBlur={saveCheckInterval}
               onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-              style={{ width: '5rem' }} />
+            />
           </label>
           {autoRefreshStatus && <p role="status" style={{ fontSize: '0.8rem', margin: '0.25rem 0' }}>{autoRefreshStatus}</p>}
         </div>
 
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="action-plan-controls">
           {stats && (
             <div className="action-plan-stats">
               <span>{t('common.first_token', { value: formatDurationChipValue(stats.first_token_latency) })}</span>
@@ -927,31 +917,15 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
             </div>
           )}
 
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              color: 'var(--text-secondary)',
-              fontSize: '0.9rem',
-            }}
-          >
+          <label className="action-plan-picker">
             <span>{t('common.model')}</span>
             <select
               value={selectedModel}
+              title={selectedModelOption?.label}
               onChange={handleModelChange}
               disabled={isGenerating || modelPreferenceSaving || availableModels.length === 0}
-              style={{
-                padding: '0.65rem 0.85rem',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                minWidth: '180px',
-                cursor: isGenerating || availableModels.length === 0 ? 'not-allowed' : 'pointer',
-                opacity: isGenerating || availableModels.length === 0 ? 0.65 : 1,
-              }}
             >
+              {availableModels.length === 0 && <option value="">{t('chat.default_model')}</option>}
               {availableModels.map((modelOption) => (
                 <option key={modelOption.id} value={modelOption.id}>
                   {modelOption.label}
@@ -981,30 +955,12 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
             )}
           </label>
 
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              color: 'var(--text-secondary)',
-              fontSize: '0.9rem',
-            }}
-          >
+          <label className="action-plan-picker action-plan-effort">
             <span>{t('common.reasoning')}</span>
             <select
               value={displayedReasoningEffort}
               onChange={handleReasoningEffortChange}
               disabled={isGenerating}
-              style={{
-                padding: '0.65rem 0.85rem',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                minWidth: '140px',
-                cursor: isGenerating ? 'not-allowed' : 'pointer',
-                opacity: isGenerating ? 0.65 : 1,
-              }}
             >
               {reasoningOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -1015,18 +971,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           </label>
 
           {fastModeSupported && (
-            <label
-              title={t('common.fast_mode_tooltip')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                color: 'var(--text-secondary)',
-                fontSize: '0.9rem',
-                cursor: isGenerating ? 'not-allowed' : 'pointer',
-                opacity: isGenerating ? 0.65 : 1,
-              }}
-            >
+            <label className="action-plan-fast" title={t('common.fast_mode_tooltip')}>
               <input
                 type="checkbox"
                 checked={fastModeEnabled}
@@ -1040,19 +985,8 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
           <button
             onClick={isGenerating ? stopGeneration : startGeneration}
             disabled={!jobsReady || isSubmitting || isCancelling}
-            style={{
-              padding: '0.8rem 1.5rem',
-              fontSize: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: isGenerating ? '#ff4d4f' : 'var(--primary-color)',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              transition: 'background 0.3s',
-            }}
+            className="action-plan-generate"
+            data-generating={isGenerating}
           >
             {isGenerating ? (
               <div style={{ width: 18, height: 18, background: 'white', borderRadius: 2 }} />
@@ -1089,17 +1023,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
             overflow: layoutMode === 'stacked' ? 'visible' : 'hidden',
           }}
         >
-          <div
-            style={{
-              padding: '0.8rem 1rem',
-              borderBottom: '1px solid var(--border-color)',
-              background: 'rgba(255,255,255,0.02)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.75rem',
-            }}
-          >
+          <div className="action-plan-panel-bar">
             <div className="action-plan-panel-header-main">
               <div className="action-plan-panel-title">
                 <Activity size={16} color="var(--secondary-color)" />
@@ -1146,17 +1070,7 @@ export default function ActionPlan({ isVisible = true, layoutMode = 'split' }) {
             overflow: layoutMode === 'stacked' ? 'visible' : 'hidden',
           }}
         >
-          <div
-            style={{
-              padding: '0.8rem 1rem',
-              borderBottom: '1px solid var(--border-color)',
-              background: 'rgba(255,255,255,0.02)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.75rem',
-            }}
-          >
+          <div className="action-plan-panel-bar">
             <div className="action-plan-panel-header-main">
               <div className="action-plan-panel-title">
                 <FileText size={16} color="var(--primary-color)" />
@@ -1256,18 +1170,7 @@ function ActionPlanRoundStats({ stats, t, effectiveLanguage }) {
 function ThinkingBlock({ text, title }) {
   return (
     <details className="thinking-block">
-      <summary className="thinking-header">
-        <span
-          className="thinking-dot"
-          style={{
-            width: '6px',
-            height: '6px',
-            borderRadius: '50%',
-            background: 'var(--text-muted)',
-          }}
-        />
-        {title}
-      </summary>
+      <summary className="thinking-header">{title}</summary>
       <div className="thinking-content">{text}</div>
     </details>
   );

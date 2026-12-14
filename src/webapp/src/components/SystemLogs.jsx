@@ -107,7 +107,7 @@ export default function SystemLogs({ isVisible = false }) {
                     flexWrap: 'wrap',
                 }}
             >
-                <button type="button" className="secondary-button" onClick={() => setPaused((value) => !value)}>
+                <button type="button" className="secondary-button" style={{ minHeight: 'var(--control-height)' }} onClick={() => setPaused((value) => !value)}>
                     {paused ? t('system_logs.resume') : t('system_logs.pause')}
                 </button>
                 <input
@@ -118,7 +118,7 @@ export default function SystemLogs({ isVisible = false }) {
                         flex: '1 1 220px',
                         minWidth: 0,
                         border: '1px solid var(--border-color)',
-                        borderRadius: 8,
+                        borderRadius: 'var(--radius-pill)', minHeight: 'var(--control-height)',
                         background: 'var(--bg-surface)',
                         color: 'var(--text-primary)',
                         padding: '0.55rem 0.75rem',
@@ -129,7 +129,7 @@ export default function SystemLogs({ isVisible = false }) {
                     onChange={(event) => setSeverityFilter(event.target.value)}
                     style={{
                         border: '1px solid var(--border-color)',
-                        borderRadius: 8,
+                        borderRadius: 'var(--radius-pill)', minHeight: 'var(--control-height)',
                         background: 'var(--bg-surface)',
                         color: 'var(--text-primary)',
                         padding: '0.55rem 0.75rem',
@@ -140,7 +140,7 @@ export default function SystemLogs({ isVisible = false }) {
                     <option value="warning">{t('system_logs.filter.warning')}</option>
                     <option value="info">{t('system_logs.filter.info')}</option>
                 </select>
-                <button type="button" className="secondary-button" onClick={copyVisibleLogs}>
+                <button type="button" className="secondary-button" style={{ minHeight: 'var(--control-height)' }} onClick={copyVisibleLogs}>
                     {t('system_logs.copy_visible')}
                 </button>
                 {statusMessage ? <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{statusMessage}</span> : null}

@@ -216,7 +216,15 @@ export default function ClothingFit() {
     <section className="clothing-panel" aria-label={c.history}><h2>{c.history}</h2>{!records.length ? <p>{source?.error ? c.unavailable : c.noHistory}</p> : <div className="clothing-table-wrap"><table className="clothing-history"><thead><tr><th>{c.row}</th><th>{c.garment}</th><th>{c.size}</th><th>{c.component}</th><th>{c.date}</th><th>{c.overall_feedback}</th><th>{c.original}</th></tr></thead>
       <tbody>{records.map((record, index) => <tr key={record.row || index}><td>{record.row}</td><td>{[record.brand, record.garment, record.style_code].filter(Boolean).join(' · ') || '—'}</td><td>{record.size || '—'}</td><td>{record.component || '—'}</td><td>{record.trial_date || '—'}</td><td>{record.overall_feedback || c.noFeedback}</td><td>
         {record.record_kind === 'garment' ? <button disabled={Boolean(busy)} onClick={() => adopt(record)}>{c.select}</button> : <span>{c.body}</span>}
-        <details><summary>{c.original}</summary><p>{record.notes}</p><p>{clothingEvidenceNotice(record, english)}</p><List values={record.warnings} label={c.warnings} /><pre>{JSON.stringify(record.raw_fields || record, null, 2)}</pre></details>
+        <details className="inline-disclosure clothing-original-disclosure">
+          <summary>{c.original}</summary>
+          <div className="disclosure-content">
+            {record.notes ? <p>{record.notes}</p> : null}
+            <p>{clothingEvidenceNotice(record, english)}</p>
+            <List values={record.warnings} label={c.warnings} />
+            <pre>{JSON.stringify(record.raw_fields || record, null, 2)}</pre>
+          </div>
+        </details>
       </td></tr>)}</tbody></table></div>}</section>
   </section>;
 }

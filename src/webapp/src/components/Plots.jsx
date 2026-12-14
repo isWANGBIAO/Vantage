@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactECharts from '../utils/echarts.js';
 import { AlertTriangle, LineChart, RefreshCw } from 'lucide-react';
 
@@ -224,14 +224,15 @@ function SummaryPill({ label, value, tone = 'default', themeTokens }) {
         ...palette,
       }}
     >
-      <span style={{ fontSize: 11, color: themeTokens.summaryLabel }}>{label}</span>
-      <strong style={{ fontSize: 17, fontWeight: 700 }}>{value}</strong>
+      <span style={{ fontSize: '0.6875rem', color: themeTokens.summaryLabel }}>{label}</span>
+      <strong style={{ fontSize: '1.0625rem', fontWeight: 700 }}>{value}</strong>
     </div>
   );
 }
 
 function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens, t }) {
   const [warningExpanded, setWarningExpanded] = useState(false);
+  const warningListId = useId();
   if (!warnings.length) {
     return null;
   }
@@ -244,8 +245,9 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
         display: 'grid',
         gap: 14,
         marginBottom: 28,
-        padding: 20,
-        borderRadius: 28,
+        padding: 16,
+        borderRadius: 'calc(var(--radius-md) + 17px)',
+        overflowWrap: 'anywhere',
         background: themeTokens.warningPanelBackground,
         border: `1px solid ${themeTokens.warningPanelBorder}`,
         boxShadow: themeTokens.warningPanelShadow,
@@ -259,7 +261,8 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
             justifyContent: 'center',
             width: 38,
             height: 38,
-            borderRadius: 12,
+            flexShrink: 0,
+            borderRadius: 'var(--radius-pill)',
             background: themeTokens.warningPanelIconBackground,
             color: themeTokens.warningPanelIconText,
           }}
@@ -267,14 +270,14 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
           <AlertTriangle size={18} />
         </div>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: themeTokens.warningPanelTitle }}>{t('plots.warning.title')}</div>
-          <div style={{ marginTop: 4, fontSize: 13, color: themeTokens.warningPanelText }}>
+          <div style={{ fontSize: '0.9375rem', fontWeight: 700, color: themeTokens.warningPanelTitle }}>{t('plots.warning.title')}</div>
+          <div style={{ marginTop: 4, fontSize: '0.8125rem', color: themeTokens.warningPanelText }}>
             {t('plots.warning.body')}
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gap: 12 }}>
+      <div id={warningListId} className="plot-warning-list" style={{ display: 'grid', gap: 12 }}>
         {visibleWarnings.map((warning, index) => {
           const details = getWarningDetails(warning);
           const chartIds = getWarningCharts(warning).filter((chartId) => availableChartIds.has(chartId));
@@ -286,17 +289,17 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
                 display: 'grid',
                 gap: 10,
                 padding: 16,
-                borderRadius: 22,
+                borderRadius: 'var(--radius-md)',
                 background: themeTokens.warningPanelCardBackground,
                 border: `1px solid ${themeTokens.warningPanelCardBorder}`,
               }}
             >
               <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: themeTokens.warningPanelTitle }}>
+                <div style={{ fontSize: '0.875rem', fontWeight: 700, color: themeTokens.warningPanelTitle }}>
                   {warning?.title || t('plots.warning.fallback_title')}
                 </div>
                 {warning?.message ? (
-                  <div style={{ marginTop: 4, fontSize: 13, color: themeTokens.warningPanelText }}>{warning.message}</div>
+                  <div style={{ marginTop: 4, fontSize: '0.8125rem', color: themeTokens.warningPanelText }}>{warning.message}</div>
                 ) : null}
               </div>
 
@@ -307,10 +310,10 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
                       key={detail}
                       style={{
                         padding: '10px 12px',
-                        borderRadius: 14,
+                        borderRadius: 'var(--radius-sm)',
                         background: themeTokens.warningPanelDetailBackground,
                         color: themeTokens.warningPanelDetailText,
-                        fontSize: 13,
+                        fontSize: '0.8125rem',
                         fontFamily: 'var(--font-mono)',
                       }}
                     >
@@ -333,7 +336,7 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
                         borderRadius: 999,
                         background: themeTokens.warningPanelActionBackground,
                         color: themeTokens.warningPanelActionText,
-                        fontSize: 12,
+                        fontSize: '0.75rem',
                         fontWeight: 600,
                       }}
                     >
@@ -346,20 +349,23 @@ function WarningPanel({ warnings, onSelectChart, availableChartIds, themeTokens,
           );
         })}
       </div>
-      {hiddenWarningCount > 0 || warningExpanded ? (
+      {warnings.length > 2 ? (
         <button
           type="button"
+          className="plot-warning-toggle"
+          aria-controls={warningListId}
+          aria-expanded={warningExpanded}
           onClick={() => setWarningExpanded((value) => !value)}
           style={{
             justifySelf: 'start',
-            padding: '8px 12px',
-            borderRadius: 8,
+            padding: '0.5rem 1rem',
+            borderRadius: 'var(--radius-pill)',
             background: themeTokens.warningPanelActionBackground,
             backgroundImage: 'none',
             color: themeTokens.warningPanelActionText,
             border: `1px solid ${themeTokens.warningPanelCardBorder}`,
             boxShadow: 'none',
-            fontSize: 12,
+            fontSize: '0.75rem',
           }}
         >
           {warningExpanded ? t('plots.warning.hide_details') : t('plots.warning.show_details', { count: hiddenWarningCount })}
@@ -406,7 +412,7 @@ function ChartInlineWarnings({ warnings, themeTokens, t }) {
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: themeTokens.warningPanelDetailText }}>
         <AlertTriangle size={16} />
-        <strong style={{ fontSize: 13 }}>{t('plots.inline_warning.title')}</strong>
+        <strong style={{ fontSize: '0.8125rem' }}>{t('plots.inline_warning.title')}</strong>
       </div>
       <div style={{ display: 'grid', gap: 8 }}>
         {visibleLines.map((item, index) => (
@@ -417,7 +423,7 @@ function ChartInlineWarnings({ warnings, themeTokens, t }) {
               borderRadius: 14,
               background: themeTokens.inlineWarningItemBackground,
               color: themeTokens.warningPanelDetailText,
-              fontSize: 12,
+              fontSize: '0.75rem',
               lineHeight: 1.6,
               fontFamily: 'var(--font-mono)',
             }}
@@ -427,7 +433,7 @@ function ChartInlineWarnings({ warnings, themeTokens, t }) {
           </div>
         ))}
         {remainingCount > 0 ? (
-          <div style={{ fontSize: 12, color: themeTokens.inlineWarningMuted }}>
+          <div style={{ fontSize: '0.75rem', color: themeTokens.inlineWarningMuted }}>
             {t('plots.inline_warning.remaining', { count: remainingCount })}
           </div>
         ) : null}
@@ -473,7 +479,6 @@ function ChartCard({
         boxShadow: featured
           ? themeTokens.cardStrongShadow
           : themeTokens.cardShadow,
-        backdropFilter: 'blur(14px)',
       }}
     >
       <div style={{ display: 'grid', gap: 14 }}>
@@ -488,7 +493,7 @@ function ChartCard({
                   borderRadius: 999,
                   background: `${accent}14`,
                   color: accent,
-                  fontSize: 11,
+                  fontSize: '0.6875rem',
                   fontWeight: 700,
                   letterSpacing: '0.04em',
                   textTransform: 'uppercase',
@@ -506,7 +511,7 @@ function ChartCard({
                     borderRadius: 999,
                     background: themeTokens.warningBadgeBackground,
                     color: themeTokens.warningBadgeText,
-                    fontSize: 11,
+                    fontSize: '0.6875rem',
                     fontWeight: 700,
                   }}
                 >
@@ -520,7 +525,7 @@ function ChartCard({
               <h3
                 style={{
                   margin: 0,
-                  fontSize: featured ? 28 : 22,
+                  fontSize: featured ? '1.75rem' : '1.375rem',
                   fontWeight: 800,
                   letterSpacing: 0,
                   color: themeTokens.cardTitle,
@@ -534,7 +539,7 @@ function ChartCard({
                     margin: 0,
                     maxWidth: 760,
                     lineHeight: 1.65,
-                    fontSize: 14,
+                    fontSize: '0.875rem',
                     color: themeTokens.cardText,
                   }}
                 >
@@ -635,7 +640,7 @@ function RunningViews({ charts, active, onSelect, accent, themeTokens, t }) {
           aria-pressed={id === active}
           onClick={() => onSelect(id)}
           style={{
-            padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700,
+            padding: '8px 14px', borderRadius: 999, fontSize: '0.8125rem', fontWeight: 700,
             background: id === active ? `${accent}1f` : themeTokens.navChipBackground,
             color: id === active ? themeTokens.cardTitle : themeTokens.navChipText,
             border: `1px solid ${id === active ? accent : themeTokens.navChipBorder}`,
@@ -671,9 +676,9 @@ function SectionBlock({ section, chartRefs, warningCharts, warningMap, runningCh
               boxShadow: `0 0 0 8px ${section.accent}16`,
             }}
           />
-          <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, color: themeTokens.sectionTitle }}>{section.title}</div>
+          <div style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: 0, color: themeTokens.sectionTitle }}>{section.title}</div>
         </div>
-        <div style={{ fontSize: 14, lineHeight: 1.65, color: themeTokens.sectionText, maxWidth: 840 }}>
+        <div style={{ fontSize: '0.875rem', lineHeight: 1.65, color: themeTokens.sectionText, maxWidth: 840 }}>
           {section.description}
         </div>
       </div>
@@ -919,7 +924,6 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
             background: themeTokens.pageHeaderBackground,
             border: `1px solid ${themeTokens.pageHeaderBorder}`,
             boxShadow: themeTokens.pageHeaderShadow,
-            backdropFilter: 'blur(18px)',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 18, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -933,7 +937,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                   borderRadius: 999,
                   background: themeTokens.heroChipBackground,
                   color: themeTokens.heroChipText,
-                  fontSize: 12,
+                  fontSize: '0.75rem',
                   fontWeight: 700,
                   width: 'fit-content',
                   letterSpacing: '0.03em',
@@ -946,7 +950,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                 <h1
                   style={{
                     margin: 0,
-                    fontSize: 'clamp(34px, 4vw, 52px)',
+                    fontSize: 'clamp(2.125rem, 4vw, 3.25rem)',
                     lineHeight: 1,
                   letterSpacing: 0,
                     color: themeTokens.pageTitle,
@@ -957,7 +961,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                 <p
                   style={{
                     margin: 0,
-                    fontSize: 15,
+                    fontSize: '0.9375rem',
                     lineHeight: 1.75,
                     color: themeTokens.pageText,
                     maxWidth: 760,
@@ -984,7 +988,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                   ? themeTokens.refreshButtonDisabledBackground
                   : themeTokens.refreshButtonBackground,
                 color: themeTokens.refreshButtonText,
-                fontSize: 13,
+                fontSize: '0.8125rem',
                 fontWeight: 700,
                 boxShadow: isRefreshing ? 'none' : themeTokens.cardShadow,
               }}
@@ -1005,7 +1009,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
             />
             <SummaryPill label={t('plots.summary.generated_at')} value={generatedText} themeTokens={themeTokens} />
           </div>
-          <div style={{ color: themeTokens.pageText, fontSize: 12 }}>
+          <div style={{ color: themeTokens.pageText, fontSize: '0.75rem' }}>
             {effectiveLanguage === 'en' ? 'While visible, checks for source changes every 30 seconds; unchanged charts are not redrawn.'
               : '页面可见时每30秒检查源数据变化；数据未变不重绘，切回页面立即检查。'}
           </div>
@@ -1025,7 +1029,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
                       ? themeTokens.navChipWarningBackground
                       : themeTokens.navChipBackground,
                     color: warningCharts.has(chart.id) ? themeTokens.navChipWarningText : themeTokens.navChipText,
-                    fontSize: 12,
+                    fontSize: '0.75rem',
                     fontWeight: 700,
                     boxShadow: `inset 0 0 0 1px ${themeTokens.navChipBorder}`,
                   }}
@@ -1048,7 +1052,7 @@ export default function Plots({ theme = 'dark', isVisible = true }) {
             }}
           >
             <div style={{ fontWeight: 700 }}>{t('plots.error_title')}</div>
-            <div style={{ marginTop: 6, fontSize: 14 }}>{error}</div>
+            <div style={{ marginTop: 6, fontSize: '0.875rem' }}>{error}</div>
           </section>
         ) : null}
 

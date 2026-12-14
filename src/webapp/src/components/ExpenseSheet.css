@@ -123,6 +123,8 @@
 }
 
 .expense-purchase-controls label {
+  max-width: 100%;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -132,10 +134,11 @@
 
 .expense-purchase-controls input[type="number"],
 .expense-purchase-controls select {
-  min-height: 2.2rem;
-  padding: 0.45rem 0.65rem;
+  min-height: var(--control-height);
+  max-width: min(26rem, 100%);
+  padding: .45rem 1rem;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--text-primary);
 }
@@ -168,6 +171,7 @@
 .expense-purchase-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
   color: var(--text-muted);
   font-size: 0.78rem;
@@ -182,38 +186,54 @@
 
 .expense-purchase-clear-dismissed,
 .expense-purchase-show-dismissed {
-  padding: 0.22rem 0.55rem;
+  min-height: var(--control-height);
+  padding: 0.4rem 0.9rem;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  background: var(--control-fill);
+  color: var(--text-secondary);
   font: inherit;
-  font-size: 0.78rem;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.expense-purchase-show-dismissed[aria-expanded="true"],
+.expense-purchase-show-dismissed:hover:not(:disabled),
+.expense-purchase-clear-dismissed:hover:not(:disabled) {
+  background: var(--selected-fill);
+  border-color: var(--border-hover);
+  color: var(--text-accent);
 }
 
 .expense-purchase-clear-dismissed:disabled,
 .expense-purchase-show-dismissed:disabled {
-  opacity: 0.45;
+  opacity: 0.65;
+  background: var(--bg-surface-hover);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
-.expense-purchase-dismissed-list {
+.expense-purchase-dismissed-list:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.55rem;
+  padding: var(--popover-inset);
+  border-radius: var(--radius-lg);
+  background: var(--control-fill);
+  box-shadow: var(--glass-edge);
 }
 
 .expense-purchase-dismissed-item {
   min-width: min(100%, 220px);
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
   padding: 0.55rem 0.65rem;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
+  border-radius: var(--popover-radius);
+  background: var(--bg-surface);
 }
 
 .expense-purchase-dismissed-item div {
@@ -262,27 +282,27 @@
 .expense-purchase-item {
   position: relative;
   padding: 0.75rem;
-  padding-top: 1.95rem;
+  padding-top: calc(var(--control-height) + 1rem);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
 }
 
 .expense-purchase-dismiss-button {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
-  width: 1.55rem;
-  height: 1.55rem;
+  width: var(--control-height);
+  height: var(--control-height);
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 0;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  background: var(--control-fill);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -291,16 +311,21 @@
   flex: 0 0 auto;
 }
 
-.expense-purchase-dismiss-button:hover {
+.expense-purchase-dismiss-button:hover:not(:disabled) {
   color: var(--text-primary);
-  border-color: rgba(108, 92, 231, 0.42);
+  border-color: var(--border-hover);
+}
+
+.expense-purchase-dismiss-button:disabled {
+  background: var(--bg-surface-hover);
 }
 
 .expense-purchase-mode-badge {
   position: absolute;
-  top: 0.55rem;
+  top: calc(.5rem + var(--control-height) / 2);
+  transform: translateY(-50%);
   left: 0.75rem;
-  max-width: calc(100% - 3.2rem);
+  max-width: calc(100% - var(--control-height) - 1.75rem);
   padding: 0.16rem 0.45rem;
   border: 1px solid var(--border-color);
   border-radius: 999px;
@@ -322,6 +347,14 @@
   border-color: rgba(99, 102, 241, 0.34);
   color: #a8b0ff;
   background: rgba(99, 102, 241, 0.08);
+}
+
+[data-theme="light"] .expense-purchase-mode-random {
+  color: #13663a;
+}
+
+[data-theme="light"] .expense-purchase-mode-contextual {
+  color: #4540ad;
 }
 
 .expense-purchase-item-head {

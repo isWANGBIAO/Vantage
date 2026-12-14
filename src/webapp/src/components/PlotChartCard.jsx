@@ -78,8 +78,8 @@ function SummaryPill({ label, value, themeTokens }) {
         color: themeTokens.summaryText,
       }}
     >
-      <span style={{ fontSize: 11, color: themeTokens.summaryLabel }}>{label}</span>
-      <strong style={{ fontSize: 17, fontWeight: 700 }}>{value}</strong>
+      <span style={{ fontSize: '0.6875rem', color: themeTokens.summaryLabel }}>{label}</span>
+      <strong style={{ fontSize: '1.0625rem', fontWeight: 700 }}>{value}</strong>
     </div>
   );
 }
@@ -119,7 +119,6 @@ export default function PlotChartCard({
         boxShadow: featured
           ? themeTokens.cardStrongShadow
           : themeTokens.cardShadow,
-        backdropFilter: 'blur(14px)',
       }}
     >
       <div style={{ display: 'grid', gap: 14 }}>
@@ -135,7 +134,7 @@ export default function PlotChartCard({
                     borderRadius: 999,
                     background: `${accent}14`,
                     color: accent,
-                    fontSize: 11,
+                    fontSize: '0.6875rem',
                     fontWeight: 700,
                     letterSpacing: '0.04em',
                     textTransform: 'uppercase',
@@ -154,7 +153,7 @@ export default function PlotChartCard({
                     borderRadius: 999,
                     background: themeTokens.warningBadgeBackground,
                     color: themeTokens.warningBadgeText,
-                    fontSize: 11,
+                    fontSize: '0.6875rem',
                     fontWeight: 700,
                   }}
                 >
@@ -168,7 +167,7 @@ export default function PlotChartCard({
               <h3
                 style={{
                   margin: 0,
-                  fontSize: featured ? 28 : 22,
+                  fontSize: featured ? '1.75rem' : '1.375rem',
                   fontWeight: 800,
                   letterSpacing: 0,
                   color: themeTokens.cardTitle,
@@ -182,7 +181,7 @@ export default function PlotChartCard({
                     margin: 0,
                     maxWidth: 760,
                     lineHeight: 1.65,
-                    fontSize: 14,
+                    fontSize: '0.875rem',
                     color: themeTokens.cardText,
                   }}
                 >

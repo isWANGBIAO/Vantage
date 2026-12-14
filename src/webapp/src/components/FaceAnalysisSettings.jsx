@@ -3,7 +3,7 @@ import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
 import { fetchBackendJson } from '../utils/backendRequest';
 import { normalizeFaceLocalSettings } from '../utils/faceLocalSettings';
 
-const inputStyle = { width: '100%', padding: '0.65rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-primary)', boxSizing: 'border-box' };
+const inputStyle = { width: '100%', minHeight: 'var(--control-height)', padding: '.45rem 1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-primary)', boxSizing: 'border-box' };
 
 export default function FaceAnalysisSettings({ onSaved, analysisRunning = false }) {
   const { t } = useDisplayLanguage();

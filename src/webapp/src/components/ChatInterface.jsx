@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { Bot, Trash2 } from 'lucide-react';
+import './ActionPlanControls.css';
 
 import { fetchBackend, fetchBackendJson } from '../utils/backendRequest';
 import { loadSettingsState } from '../utils/settingsState';
@@ -45,6 +46,7 @@ import {
     saveFastModeEnabled,
 } from '../utils/modelServiceTier';
 import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
+import ConfirmButton from './ConfirmButton.jsx';
 
 const DEFAULT_VOICE_MODEL = 'FunAudioLLM/SenseVoiceSmall';
 
@@ -115,18 +117,7 @@ function ThinkingDisclosure({ title, text }) {
 
     return (
         <details className="thinking-block">
-            <summary className="thinking-header">
-                <span
-                    className="thinking-dot"
-                    style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        background: 'var(--text-muted)',
-                    }}
-                />
-                {title}
-            </summary>
+            <summary className="thinking-header">{title}</summary>
             <div className="thinking-content">{text}</div>
         </details>
     );
@@ -537,10 +528,6 @@ export default function ChatInterface({ embedded = false } = {}) {
     const clearChat = async () => {
 
         if (isLoading) return;
-
-        if (typeof window.confirm === 'function' && !window.confirm(t('chat.clear_confirm'))) {
-            return;
-        }
 
         try {
 
@@ -1103,228 +1090,108 @@ export default function ChatInterface({ embedded = false } = {}) {
         flexDirection: 'column',
         overflow: embedded ? 'visible' : 'hidden',
     };
-    const fastModeControl = fastModeSupported ? (
-        <label
-            title={t('common.fast_mode_tooltip')}
-            style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                color: 'var(--text-secondary)',
-                fontSize: '0.8rem',
-                cursor: isLoading ? 'not-allowed' : 'pointer',
-                opacity: isLoading ? 0.65 : 1,
-            }}
-        >
-            <input
-                type="checkbox"
-                checked={fastModeEnabled}
-                onChange={handleFastModeChange}
-                disabled={isLoading}
-            />
-            <span>{t('common.fast_mode')}</span>
-        </label>
-    ) : null;
+    const chatToolbar = (
+        <div className="action-plan-panel-bar">
+            <h3 className="plan-chat-title">
+                <Bot size={20} color="var(--primary-color)" />
+                {t('chat.header.title')}
+            </h3>
+            <div className="action-plan-controls">
+                {chatStatsBar}
+                <label className="action-plan-picker">
+                    <span>{t('common.model')}</span>
+                    <select
+                        value={selectedModel}
+                        title={selectedModelOption?.label}
+                        onChange={handleModelChange}
+                        disabled={isLoading || modelPreferenceSaving || availableModels.length === 0}
+                    >
+                        {availableModels.length === 0 && <option value="">{t('chat.default_model')}</option>}
+                        {availableModels.map((modelOption) => (
+                            <option key={modelOption.id} value={modelOption.id}>
+                                {`${modelOption.label}${formatModelReasoningSupportLabel(modelOption.model, modelReasoningSupport, t)}`}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                {fastModeSupported && (
+                    <label className="action-plan-fast" title={t('common.fast_mode_tooltip')}>
+                        <input
+                            type="checkbox"
+                            checked={fastModeEnabled}
+                            onChange={handleFastModeChange}
+                            disabled={isLoading}
+                        />
+                        <span>{t('common.fast_mode')}</span>
+                    </label>
+                )}
+                <span className="plan-chat-provider">
+                    {providerLabel ? t('chat.powered_by', { provider: providerLabel }) : t('chat.provider_unavailable')}
+                </span>
+                {modelRouteNotice}
+                {messages.length > 0 && (
+                    <ConfirmButton
+                        className="plan-chat-clear"
+                        title={t('chat.clear_title')}
+                        heading={t('chat.clear_title')}
+                        message={t('chat.clear_confirm')}
+                        action={t('chat.clear')}
+                        disabled={isLoading}
+                        onConfirm={clearChat}
+                    >
+                        <Trash2 size={14} />
+                        {t('chat.clear')}
+                    </ConfirmButton>
+                )}
+            </div>
+        </div>
+    );
     const composerControls = (
-        <div style={{
-
-            display: 'flex',
-
-            gap: '0.8rem',
-
-            background: 'var(--bg-surface)',
-
-            padding: '0.5rem',
-
-            borderRadius: '12px',
-
-            border: '1px solid var(--border-color)',
-
-            alignItems: 'flex-end'
-
-        }}>
-
-            <span
-                title={voiceConfig.baseUrl || t('settings.voice_provider.base_url')}
-                style={{
-                    alignSelf: 'center',
-                    color: 'var(--text-muted)',
-                    fontSize: '0.72rem',
-                    maxWidth: '180px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                }}
-            >
+        <div className="plan-chat-composer">
+            <span className="plan-chat-voice" title={voiceConfig.baseUrl || t('settings.voice_provider.base_url')}>
                 {t('chat.voice_model', { model: voiceConfig.model || DEFAULT_VOICE_MODEL })}
             </span>
-
             <button
-
                 onClick={isRecording ? stopRecording : startRecording}
-
-                className={isRecording ? 'pulse-animation' : ''}
-
-                disabled={(isLoading || !contextReady) && !isRecording} // Disable start if loading, but allow stop if recording
-
-                style={{
-
-                    background: isRecording ? '#ff4d4d' : 'transparent',
-
-                    color: isRecording ? '#fff' : 'var(--text-secondary)',
-
-                    border: 'none',
-
-                    borderRadius: '8px',
-
-                    width: '48px', height: '40px',
-
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-
-                    cursor: 'pointer',
-
-                    transition: 'all 0.2s ease',
-
-                    fontSize: '0.62rem',
-
-                    fontWeight: 700,
-
-                    letterSpacing: '0.04em'
-
-                }}
-
+                className={isRecording ? 'plan-chat-record pulse-animation' : 'plan-chat-record'}
+                disabled={(isLoading || !contextReady) && !isRecording}
                 title={isRecording ? t('chat.record.stop') : t('chat.record.start')}
-
             >
-
                 {recordButtonLabel}
-
             </button>
-
-
-
-            {isRecording && (
-
-                <div style={{
-
-                    flex: 1, display: 'flex', alignItems: 'center',
-
-                    color: '#ff4d4d', fontWeight: 'bold', fontSize: '0.9rem'
-
-                }}>
-
+            {isRecording ? (
+                <div className="plan-chat-recording">
                     {t('chat.record.active', { value: formatTime(recordingTime) })}
-
                 </div>
-
-            )}
-
-
-
-            {!isRecording && (
-
+            ) : (
                 <textarea
-
                     value={input}
-
                     onChange={(e) => setInput(e.target.value)}
-
                     onKeyDown={handleKeyDown}
-
                     placeholder={t('chat.input_placeholder')}
-
+                    aria-label={t('chat.input_placeholder')}
                     disabled={isLoading}
-
                     rows={1}
-
-                    style={{
-
-                        flex: 1,
-
-                        background: 'transparent',
-
-                        border: 'none',
-
-                        color: 'var(--text-primary)',
-
-                        padding: '0.6rem 0.5rem',
-
-                        outline: 'none',
-
-                        fontSize: '0.95rem',
-
-                        resize: 'none',
-
-                        minHeight: '24px',
-
-                        maxHeight: '180px'
-
-                    }}
-
                     onInput={(e) => {
-
-                        e.target.style.height = 'auto'; // Reset height
-
-                        e.target.style.height = e.target.scrollHeight + 'px'; // Set new height
-
+                        e.target.style.height = 'auto';
+                        e.target.style.height = e.target.scrollHeight + 'px';
                     }}
-
                 />
-
             )}
-
-
-
             <button
-
+                className="plan-chat-send"
                 onClick={sendMessage}
-
                 disabled={!input.trim() || isLoading || !contextReady}
-
-                style={{
-
-                    background: (!input.trim() || isLoading) ? 'var(--bg-surface-hover)' : 'var(--primary-color)',
-
-                    color: (!input.trim() || isLoading) ? 'var(--text-muted)' : '#fff',
-
-                    border: 'none',
-
-                    borderRadius: '8px',
-
-                    width: '56px', height: '40px',
-
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-
-                    cursor: 'pointer',
-
-                    transition: 'all 0.2s ease',
-
-                    fontSize: '0.62rem',
-
-                    fontWeight: 700,
-
-                    letterSpacing: '0.04em'
-
-                }}
-
             >
-
                 {sendButtonLabel}
-
             </button>
-
             {chatError ? (
-                <span role="alert" style={{ color: 'var(--warning-color, #f59e0b)', fontSize: '0.78rem' }}>
+                <span className="plan-chat-error" role="alert">
                     {t('common.error_prefix', { error: chatError })}
                     {!contextReady && !isLoading ? <button onClick={() => { setChatError(''); void syncChatContextRef.current?.(); }}>{t('project_progress.retry')}</button> : null}
                 </span>
             ) : null}
-            {voiceError ? (
-                <span style={{ alignSelf: 'center', color: 'var(--warning-color, #f59e0b)', fontSize: '0.78rem' }}>
-                    {voiceError}
-                </span>
-            ) : null}
-
+            {voiceError ? <span className="plan-chat-error">{voiceError}</span> : null}
         </div>
     );
     const composerPanel = (
@@ -1337,23 +1204,14 @@ export default function ChatInterface({ embedded = false } = {}) {
                 }}
             >
                 <div
-                    className="glass-panel"
-                    style={{
-                        padding: '1rem 1.2rem',
-                        backdropFilter: 'blur(12px)',
-                    }}
+                    className="glass-panel plan-chat-composer-panel"
+                    style={{ backdropFilter: 'var(--glass-filter)' }}
                 >
                     {composerControls}
                 </div>
             </div>
         ) : (
-            <div
-                style={{
-                    padding: '1.2rem',
-                    borderTop: '1px solid var(--border-color)',
-                    background: 'rgba(0,0,0,0.2)',
-                }}
-            >
+            <div className="plan-chat-composer-panel plan-chat-standalone">
                 {composerControls}
             </div>
         )
@@ -1369,102 +1227,7 @@ export default function ChatInterface({ embedded = false } = {}) {
                 style={chatShellStyle}
             >
 
-                <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-
-                    <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-
-                        <Bot size={20} color="var(--primary-color)" />
-
-                        {t('chat.header.title')}
-
-                    </h3>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        {chatStatsBar}
-                        <label
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.5rem',
-                                color: 'var(--text-secondary)',
-                                fontSize: '0.8rem',
-                            }}
-                        >
-                            <span>{t('common.model')}</span>
-                            <select
-                                value={selectedModel}
-                                onChange={handleModelChange}
-                                disabled={isLoading || modelPreferenceSaving || availableModels.length === 0}
-                                style={{
-                                    padding: '0.3rem 0.6rem',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--border-color)',
-                                    background: 'var(--bg-surface)',
-                                    color: 'var(--text-primary)',
-                                    cursor: isLoading || availableModels.length === 0 ? 'not-allowed' : 'pointer',
-                                }}
-                            >
-                                {availableModels.length === 0 && <option value="">{t('chat.default_model')}</option>}
-                                {availableModels.map((modelOption) => (
-                                    <option key={modelOption.id} value={modelOption.id}>
-                                        {`${modelOption.label}${formatModelReasoningSupportLabel(modelOption.model, modelReasoningSupport, t)}`}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        {fastModeControl}
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                            {providerLabel ? t('chat.powered_by', { provider: providerLabel }) : t('chat.provider_unavailable')}
-                        </span>
-                        {modelRouteNotice}
-
-                        {messages.length > 0 && (
-
-                            <button
-
-                                onClick={clearChat}
-
-                                title={t('chat.clear_title')}
-
-                                style={{
-
-                                    background: 'transparent',
-
-                                    border: '1px solid var(--border-color)',
-
-                                    borderRadius: '6px',
-
-                                    padding: '0.4rem 0.6rem',
-
-                                    cursor: 'pointer',
-
-                                    display: 'flex',
-
-                                    alignItems: 'center',
-
-                                    gap: '0.3rem',
-
-                                    color: 'var(--text-secondary)',
-
-                                    fontSize: '0.75rem',
-
-                                    transition: 'all 0.2s'
-
-                                }}
-
-                            >
-
-                                <Trash2 size={14} />
-
-                                {t('chat.clear')}
-
-                            </button>
-
-                        )}
-
-                    </div>
-
-                </div>
+                {chatToolbar}
 
 
 
@@ -1633,102 +1396,7 @@ export default function ChatInterface({ embedded = false } = {}) {
             style={chatShellStyle}
         >
 
-            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-
-                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-
-                    <Bot size={20} color="var(--primary-color)" />
-
-                    {t('chat.header.title')}
-
-                </h3>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    {chatStatsBar}
-                    <label
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            color: 'var(--text-secondary)',
-                            fontSize: '0.8rem',
-                        }}
-                    >
-                        <span>{t('common.model')}</span>
-                        <select
-                            value={selectedModel}
-                            onChange={handleModelChange}
-                            disabled={isLoading || modelPreferenceSaving || availableModels.length === 0}
-                            style={{
-                                padding: '0.3rem 0.6rem',
-                                borderRadius: '6px',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--bg-surface)',
-                                color: 'var(--text-primary)',
-                                cursor: isLoading || availableModels.length === 0 ? 'not-allowed' : 'pointer',
-                            }}
-                        >
-                            {availableModels.length === 0 && <option value="">{t('chat.default_model')}</option>}
-                            {availableModels.map((modelOption) => (
-                                <option key={modelOption.id} value={modelOption.id}>
-                                    {`${modelOption.label}${formatModelReasoningSupportLabel(modelOption.model, modelReasoningSupport, t)}`}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    {fastModeControl}
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                        {providerLabel ? t('chat.powered_by', { provider: providerLabel }) : t('chat.provider_unavailable')}
-                    </span>
-                    {modelRouteNotice}
-
-                    {messages.length > 0 && (
-
-                        <button
-
-                            onClick={clearChat}
-
-                            title={t('chat.clear_title')}
-
-                            style={{
-
-                                background: 'transparent',
-
-                                border: '1px solid var(--border-color)',
-
-                                borderRadius: '6px',
-
-                                padding: '0.4rem 0.6rem',
-
-                                cursor: 'pointer',
-
-                                display: 'flex',
-
-                                alignItems: 'center',
-
-                                gap: '0.3rem',
-
-                                color: 'var(--text-secondary)',
-
-                                fontSize: '0.75rem',
-
-                                transition: 'all 0.2s'
-
-                            }}
-
-                        >
-
-                            <Trash2 size={14} />
-
-                            {t('chat.clear')}
-
-                        </button>
-
-                    )}
-
-                </div>
-
-            </div>
+            {chatToolbar}
 
 
 

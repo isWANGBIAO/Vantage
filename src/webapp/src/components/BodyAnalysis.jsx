@@ -103,7 +103,7 @@ function ReportSection({ kind, report, assetVersion, t, theme }) {
         <tbody>{trend.map((point) => <tr key={point.date}><td>{point.date}</td><td>{formatMetric(kind === 'leg' ? point.hair_count : point.hair_region_fraction_percent)}</td><td>{formatMetric(kind === 'leg' ? point.hair_density_per_mpx : point.texture_fraction_percent)}</td></tr>)}</tbody>
       </table></div>}
       {records.length === 0 && <p>{t('body_analysis.no_records')}</p>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
         {records.map((record, index) => (
           <article className="glass-panel" key={`${kind}-${index}`} style={{ padding: 16 }}>
             <h3>{safeRecordName(record.file_name) || t('body_analysis.photo_number', { number: index + 1 })}</h3>
@@ -114,7 +114,12 @@ function ReportSection({ kind, report, assetVersion, t, theme }) {
             {kind === 'scalp' && <p>{t('body_analysis.hair_region')}: {formatMetric(record.hair_region_fraction_percent)}%</p>}
             {kind === 'scalp' && <p>{t('body_analysis.scalp_candidate_rejected')}</p>}
             {Array.isArray(record.quality_flags) && record.quality_flags.length > 0 && (
-              <details><summary>{t('body_analysis.quality')}</summary><ul>{record.quality_flags.map((flag, flagIndex) => <li key={flagIndex}>{String(flag)}</li>)}</ul></details>
+              <details className="inline-disclosure body-quality-disclosure">
+                <summary>{t('body_analysis.quality')}</summary>
+                <div className="disclosure-content">
+                  <ul>{record.quality_flags.map((flag, flagIndex) => <li key={flagIndex}>{String(flag)}</li>)}</ul>
+                </div>
+              </details>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, marginTop: 12 }}>
               <ReportImage path={record.overlay_path} report={report} assetVersion={assetVersion} label={t('body_analysis.overlay')} />
@@ -237,7 +242,7 @@ export default function BodyAnalysis({ theme = 'dark' }) {
   return (
     <section style={{ padding: '1rem', minHeight: '100%' }}>
       <h2>{t('body_analysis.title')}</h2>
-      <nav aria-label={t('body_analysis.subpages')} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+      <nav aria-label={t('body_analysis.subpages')} className="glass-segments" style={{ marginBottom: 16 }}>
         {[
           ['dark-circles', 'body_analysis.tab.dark_circles'],
           ['leg', 'body_analysis.tab.leg'],

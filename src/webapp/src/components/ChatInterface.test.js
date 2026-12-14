@@ -353,6 +353,8 @@ test('chat uses backend history without a stale local-storage fallback', () => {
 });
 
 test('actual clear callback replaces follow-up messages with same-base backend response', async () => {
+  assert.match(chatSource, /<ConfirmButton\s[^>]*?onConfirm=\{clearChat\}/);
+  assert.doesNotMatch(chatSource, /window\.confirm/);
   const start = chatSource.indexOf('    const clearChat = async () => {');
   const end = chatSource.indexOf('    const handleModelChange = ', start);
   assert.ok(start >= 0 && end > start);
@@ -361,7 +363,6 @@ test('actual clear callback replaces follow-up messages with same-base backend r
   let requested;
   const sandbox = {
     isLoading: false,
-    window: { confirm: () => true },
     t: (key) => key,
     fetchBackendJson: async (path, options) => {
       requested = { path, options };

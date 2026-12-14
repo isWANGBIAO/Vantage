@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import ReactECharts from '../utils/echarts.js';
+import { FontFamilyContext } from '../utils/fontFamily.js';
+import { preservePlotZoom } from '../utils/plotsAutoUpdate.js';
 import { buildSleepAverageOption, selectSleepAverageGranularity } from '../utils/sleepAverageOptions.js';
 import { createSleepChartPreference, DEFAULT_SLEEP_CHART_MODE, SLEEP_CHART_MODES } from '../utils/sleepChartPreference.js';
 import { readSleepChartMode, writeSleepChartMode } from '../utils/sleepChartPreferenceApi.js';
@@ -73,16 +75,12 @@ export default function SleepAverageChart({ baseOption, language, themeTokens, h
     }
   }, [baseOption]);
   const events = useMemo(() => ({ datazoom: captureZoom }), [captureZoom]);
-  const option = useMemo(() => {
-    const next = buildSleepAverageOption(baseOption, mode, language, granularity);
-    if (!zoomRef.current || !Array.isArray(next.dataZoom)) return next;
-    return { ...next, dataZoom: next.dataZoom.map((item, index) => {
-      const saved = zoomRef.current[index] || zoomRef.current[0];
-      if (!saved || !Number.isFinite(saved.start) || !Number.isFinite(saved.end)) return item;
-      const { startValue: _startValue, endValue: _endValue, ...rest } = item;
-      return { ...rest, start: saved.start, end: saved.end };
-    }) };
-  }, [baseOption, mode, language, granularity]);
+  // A font change redraws the canvas even if the grouping didn't change.
+  // Restore the latest drag position without recalculating the overlays.
+  useContext(FontFamilyContext);
+  const overlays = useMemo(() => buildSleepAverageOption(baseOption, mode, language, granularity),
+    [baseOption, mode, language, granularity]);
+  const option = preservePlotZoom(overlays, zoomRef.current);
 
   const selectMode = (nextMode) => {
     if (nextMode !== mode) captureZoom();
@@ -92,9 +90,8 @@ export default function SleepAverageChart({ baseOption, language, themeTokens, h
   return (
     <div className="sleep-average-chart" data-mode={mode} data-granularity={granularity} data-preference-state={phase}
       data-zoom-start={option.dataZoom?.[0]?.start}
-      data-zoom-end={option.dataZoom?.[0]?.end} style={{ '--sleep-control-bg': themeTokens.navChipBackground,
-      '--sleep-control-text': themeTokens.cardText, '--sleep-control-active-bg': themeTokens.refreshButtonBackground,
-      '--sleep-control-active-text': themeTokens.refreshButtonText, '--sleep-control-border': themeTokens.cardBorder }}>
+      data-zoom-end={option.dataZoom?.[0]?.end}
+      style={{ '--sleep-control-text': themeTokens.cardText, '--sleep-control-border': themeTokens.cardBorder }}>
       <div className="sleep-average-modes" role="group" aria-label={copy.label}>
         {SLEEP_CHART_MODES.map((value) => <button key={value} type="button" data-sleep-mode={value}
           aria-pressed={mode === value} onClick={() => selectMode(value)}>{copy[value]}</button>)}

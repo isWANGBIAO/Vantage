@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { redactSensitiveText } from '../utils/sensitiveText';
 import {
   BarChart3,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Sparkles,
   TableProperties,
+  Undo2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -276,6 +277,7 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
   const [fastModeEnabled, setFastModeEnabled] = useState(() => loadStoredFastModeEnabled());
   const [dismissedPurchaseItems, setDismissedPurchaseItems] = useState([]);
   const [showDismissedPurchaseItems, setShowDismissedPurchaseItems] = useState(false);
+  const dismissedListId = useId();
   const [dismissedPurchaseCount, setDismissedPurchaseCount] = useState(0);
   const copyStatusResetRef = useRef(null);
   const purchaseCopyStatusResetRef = useRef(null);
@@ -688,6 +690,7 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
       const restoredItem = dismissedPurchaseItems.find((item) => item.id === itemId);
       setDismissedPurchaseItems((current) => current.filter((item) => item.id !== itemId));
       setDismissedPurchaseCount(Number(payload?.count) || 0);
+      if (!Number(payload?.count)) setShowDismissedPurchaseItems(false);
       setPurchaseRecommendations((current) => (
         current
           ? {
@@ -715,6 +718,7 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
       });
       setDismissedPurchaseItems([]);
       setDismissedPurchaseCount(0);
+      setShowDismissedPurchaseItems(false);
       await fetchPurchaseRecommendations();
     } catch (err) {
       setPurchaseError(err.message || t('expense.error.generic'));
@@ -735,6 +739,7 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
       ? t('expense.purchase.copy_failed')
       : t('expense.purchase.copy_json');
   const purchaseDismissedCount = Number(purchaseRecommendations?.dismissed_count ?? dismissedPurchaseCount) || 0;
+  const dismissedExpanded = showDismissedPurchaseItems && purchaseDismissedCount > 0;
   const oldPurchaseLanguage = Boolean(purchaseRecommendations && purchaseRecommendations.output_language !== effectiveLanguage);
   const purchaseRecommendationMix = purchaseRecommendations?.recommendation_mix;
   const purchaseRandomActual = Number(purchaseRecommendationMix?.random?.actual) || 0;
@@ -916,10 +921,12 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
                 <button
                   type="button"
                   className="expense-purchase-show-dismissed"
+                  aria-controls={dismissedListId}
+                  aria-expanded={dismissedExpanded}
                   onClick={() => setShowDismissedPurchaseItems((current) => !current)}
                   disabled={purchaseDismissedCount <= 0}
                 >
-                  {showDismissedPurchaseItems
+                  {dismissedExpanded
                     ? t('expense.purchase.hide_dismissed')
                     : t('expense.purchase.show_dismissed')}
                 </button>
@@ -933,27 +940,25 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
                   {t('expense.purchase.clear_dismissed')}
                 </button>
               </div>
-              {showDismissedPurchaseItems && purchaseDismissedCount > 0 ? (
-                <div className="expense-purchase-dismissed-list">
-                  {dismissedPurchaseItems.map((item) => (
-                    <article key={item.id || `${item.group_key}-${item.name}`} className="expense-purchase-dismissed-item">
-                      <div>
-                        <strong>{item.name}</strong>
-                        {item.category ? <span>{item.category}</span> : null}
-                      </div>
-                      <button
-                        type="button"
-                        className="expense-purchase-dismiss-button"
-                        onClick={() => handleRestoreDismissedPurchaseItem(item.id)}
-                        title={t('expense.purchase.restore_dismissed')}
-                        aria-label={t('expense.purchase.restore_dismissed')}
-                      >
-                        <X size={14} />
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              ) : null}
+              <div id={dismissedListId} className="expense-purchase-dismissed-list" hidden={!dismissedExpanded}>
+                {dismissedExpanded && dismissedPurchaseItems.map((item) => (
+                  <article key={item.id || `${item.group_key}-${item.name}`} className="expense-purchase-dismissed-item">
+                    <div>
+                      <strong>{item.name}</strong>
+                      {item.category ? <span>{item.category}</span> : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="expense-purchase-dismiss-button"
+                      onClick={() => handleRestoreDismissedPurchaseItem(item.id)}
+                      title={t('expense.purchase.restore_dismissed')}
+                      aria-label={`${t('expense.purchase.restore_dismissed')}: ${item.name}`}
+                    >
+                      <Undo2 size={16} aria-hidden="true" />
+                    </button>
+                  </article>
+                ))}
+              </div>
               <div className="expense-purchase-groups">
                 {(purchaseRecommendations.recommendation_groups || []).map((group) => (
                   <section key={group.key} className="expense-purchase-group">
@@ -968,9 +973,9 @@ export default function ExpenseSheet({ theme = 'dark', isVisible = true }) {
                               onClick={() => handleDismissPurchaseItem(group.key, item)}
                               disabled={oldPurchaseLanguage}
                               title={t('expense.purchase.dismiss')}
-                              aria-label={t('expense.purchase.dismiss')}
+                              aria-label={`${t('expense.purchase.dismiss')}: ${item.name}`}
                             >
-                              <X size={14} />
+                              <X size={16} aria-hidden="true" />
                             </button>
                             <span className={`expense-purchase-mode-badge expense-purchase-mode-${getPurchaseRecommendationMode(item)}`}>
                               {getPurchaseRecommendationMode(item) === 'random'

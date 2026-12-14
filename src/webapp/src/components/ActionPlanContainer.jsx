@@ -20,45 +20,12 @@ export default function ActionPlanContainer({ isVisible = true }) {
         boxSizing: 'border-box',
       }}
     >
-      <div
-        className="glass-panel"
-        style={{
-          padding: '0.5rem',
-          display: 'flex',
-          gap: '0.5rem',
-          width: 'fit-content',
-          flexWrap: 'wrap',
-        }}
-      >
-        <button
-          onClick={() => setSubTab('plan')}
-          style={{
-            background: subTab === 'plan' ? 'var(--bg-surface-hover)' : 'transparent',
-            color: subTab === 'plan' ? 'var(--text-primary)' : 'var(--text-secondary)',
-            boxShadow: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.5rem 1rem',
-            fontSize: '0.9rem',
-          }}
-        >
+      <div className="glass-segments">
+        <button aria-pressed={subTab === 'plan'} onClick={() => setSubTab('plan')}>
           <FileText size={16} />
           {t('action_plan.tab.plan')}
         </button>
-        <button
-          onClick={() => setSubTab('usage')}
-          style={{
-            background: subTab === 'usage' ? 'var(--bg-surface-hover)' : 'transparent',
-            color: subTab === 'usage' ? 'var(--text-primary)' : 'var(--text-secondary)',
-            boxShadow: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.5rem 1rem',
-            fontSize: '0.9rem',
-          }}
-        >
+        <button aria-pressed={subTab === 'usage'} onClick={() => setSubTab('usage')}>
           <BarChart3 size={16} />
           {t('action_plan.tab.usage')}
         </button>
