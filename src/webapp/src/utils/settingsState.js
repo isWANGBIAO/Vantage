@@ -2,7 +2,7 @@ import { readSettings, updateSettings } from './configurationClient.js';
 import { getPlatformAdapter } from './platformAdapter.js';
 import automationLimits from './automationLimits.cjs';
 
-const { MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES } = automationLimits;
+const { MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES, DEFAULT_FONT_SIZE_PERCENT, isValidFontSizePercent } = automationLimits;
 
 const DEFAULT_SETTINGS_STATE = {
   mode: 'browser',
@@ -29,6 +29,8 @@ const DEFAULT_SETTINGS_STATE = {
     actionPlanCheckIntervalMinutes: 60,
     sleepChartMode: 'segments',
     chineseFontFamily: 'microsoft-yahei',
+    fontSizePercent: DEFAULT_FONT_SIZE_PERCENT,
+    reduceTransparency: false,
     clothingWorkbookPath: '',
     bodyAnalysisEnabled: false,
     bodyAnalysisLegDir: '',
@@ -149,6 +151,9 @@ function normalizeSettings(payload, mode) {
         ? safeSettings.actionPlanCheckIntervalMinutes : 60,
       chineseFontFamily: ['microsoft-yahei', 'noto-sans-sc', 'microsoft-jhenghei', 'pingfang-sc'].includes(safeSettings.chineseFontFamily)
         ? safeSettings.chineseFontFamily : defaults.settings.chineseFontFamily,
+      fontSizePercent: isValidFontSizePercent(safeSettings.fontSizePercent)
+        ? safeSettings.fontSizePercent : defaults.settings.fontSizePercent,
+      reduceTransparency: safeSettings.reduceTransparency === true,
       sleepChartMode: ['total', 'segments', 'monthly', 'rolling'].includes(safeSettings.sleepChartMode)
         ? safeSettings.sleepChartMode : defaults.settings.sleepChartMode,
       clothingWorkbookPath: typeof safeSettings.clothingWorkbookPath === 'string' ? safeSettings.clothingWorkbookPath : '',

@@ -56,3 +56,19 @@ def test_font_cli_mcp_schema_matches_settings_contract():
         _validate_schema({"chinese_font_family": font}, schema)
     with pytest.raises(ArgumentValidationError):
         _validate_schema({"chinese_font_family": "system"}, schema)
+
+
+@pytest.mark.parametrize("bad_size", [0, "115", True, 151, None, 99.5])
+def test_invalid_appearance_recovers_on_read_but_is_never_written(tmp_path, bad_size):
+    target = tmp_path / "settings.json"
+    legacy = {"font_size_percent": bad_size, "reduce_transparency": "false", "chinese_font_family": "pingfang-sc"}
+    target.write_text(json.dumps(legacy), encoding="utf-8")
+    repaired = user_config.load_settings(target)
+    assert repaired["font_size_percent"] == 100
+    assert repaired["reduce_transparency"] is False
+    assert repaired["chinese_font_family"] == "pingfang-sc"
+    before = target.read_bytes()
+    for field in ("font_size_percent", "reduce_transparency"):
+        with pytest.raises(ValueError, match=field):
+            user_config.save_settings({field: legacy[field]}, target)
+        assert target.read_bytes() == before

@@ -1,3 +1,16 @@
 const MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES = 35_791;
+const MIN_FONT_SIZE_PERCENT = 85;
+const MAX_FONT_SIZE_PERCENT = 150;
+const DEFAULT_FONT_SIZE_PERCENT = 100;
 
-module.exports = { MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES };
+function isValidFontSizePercent(value) {
+  return Number.isInteger(value) && value >= MIN_FONT_SIZE_PERCENT && value <= MAX_FONT_SIZE_PERCENT;
+}
+
+module.exports = {
+  MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES,
+  MIN_FONT_SIZE_PERCENT,
+  MAX_FONT_SIZE_PERCENT,
+  DEFAULT_FONT_SIZE_PERCENT,
+  isValidFontSizePercent,
+};

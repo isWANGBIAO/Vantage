@@ -81,6 +81,9 @@ SLEEP_CHART_MODES = ("total", "segments", "monthly", "rolling")
 DEFAULT_SLEEP_CHART_MODE = "segments"
 CHINESE_FONT_FAMILIES = ("microsoft-yahei", "noto-sans-sc", "microsoft-jhenghei", "pingfang-sc")
 DEFAULT_CHINESE_FONT_FAMILY = "microsoft-yahei"
+MIN_FONT_SIZE_PERCENT = 85
+MAX_FONT_SIZE_PERCENT = 150
+DEFAULT_FONT_SIZE_PERCENT = 100
 
 DEFAULT_SETTINGS = {
     "version": SETTINGS_VERSION,
@@ -93,6 +96,8 @@ DEFAULT_SETTINGS = {
     "action_plan_check_interval_minutes": 60,
     "sleep_chart_mode": DEFAULT_SLEEP_CHART_MODE,
     "chinese_font_family": DEFAULT_CHINESE_FONT_FAMILY,
+    "font_size_percent": DEFAULT_FONT_SIZE_PERCENT,
+    "reduce_transparency": False,
     "clothing_workbook_path": "",
     "body_analysis_enabled": False,
     "body_analysis_leg_dir": "",
@@ -475,7 +480,12 @@ def _sanitize_provider_entry(route: str, entry: dict | None) -> dict:
     return sanitized
 
 
+def _valid_font_size_percent(value) -> bool:
+    return type(value) is int and MIN_FONT_SIZE_PERCENT <= value <= MAX_FONT_SIZE_PERCENT
+
+
 def _sanitize_settings(payload: dict | None) -> dict:
+    font_size = (payload or {}).get("font_size_percent")
     interval = (payload or {}).get("action_plan_check_interval_minutes", 60)
     if (
         not isinstance(interval, int)
@@ -493,6 +503,8 @@ def _sanitize_settings(payload: dict | None) -> dict:
         "theme_mode": _coerce_theme_mode(payload),
         "action_plan_auto_generate": _coerce_bool(payload, "action_plan_auto_generate", True),
         "action_plan_check_interval_minutes": interval,
+        "font_size_percent": font_size if _valid_font_size_percent(font_size) else DEFAULT_FONT_SIZE_PERCENT,
+        "reduce_transparency": _coerce_bool(payload, "reduce_transparency", False),
         "chinese_font_family": ((payload or {}).get("chinese_font_family")
                                 if (payload or {}).get("chinese_font_family") in CHINESE_FONT_FAMILIES
                                 else DEFAULT_CHINESE_FONT_FAMILY),
@@ -705,6 +717,10 @@ def load_settings(settings_file: str | Path | None = None) -> dict:
 
 def save_settings(payload: dict | None, settings_file: str | Path | None = None) -> dict:
     with USER_CONFIG_LOCK:
+        if isinstance(payload, dict) and "font_size_percent" in payload and not _valid_font_size_percent(payload["font_size_percent"]):
+            raise ValueError(f"font_size_percent must be an integer from {MIN_FONT_SIZE_PERCENT} to {MAX_FONT_SIZE_PERCENT}")
+        if isinstance(payload, dict) and "reduce_transparency" in payload and not isinstance(payload["reduce_transparency"], bool):
+            raise ValueError("reduce_transparency must be a boolean")
         if isinstance(payload, dict) and "chinese_font_family" in payload and payload["chinese_font_family"] not in CHINESE_FONT_FAMILIES:
             raise ValueError("chinese_font_family must name a supported Chinese font")
         if isinstance(payload, dict) and "sleep_chart_mode" in payload and payload["sleep_chart_mode"] not in SLEEP_CHART_MODES:

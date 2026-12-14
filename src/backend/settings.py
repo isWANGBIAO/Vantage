@@ -68,6 +68,8 @@ _AUTOMATION_SETTINGS_FIELDS = frozenset({
     "action_plan_check_interval_minutes",
     "sleep_chart_mode",
     "chinese_font_family",
+    "font_size_percent",
+    "reduce_transparency",
     "clothing_workbook_path",
     "body_analysis_enabled",
     *BODY_ANALYSIS_DIRECTORY_FIELDS,

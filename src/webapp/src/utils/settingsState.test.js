@@ -7,6 +7,35 @@ function nativePlatform(requestConfiguration) {
   return createPlatformAdapter({ descriptor: { kind: 'electron' }, requestConfiguration });
 }
 
+test('font size and transparency round-trip with the desktop transport and tolerate older settings', async () => {
+  const settings = {};
+  const calls = [];
+  const platform = nativePlatform(async (method, path, payload) => {
+    assert.equal(path, '/api/v1/settings');
+    if (method === 'PUT') {
+      calls.push(payload);
+      Object.assign(settings, payload);
+    }
+    return { settings };
+  });
+  const initial = (await loadSettingsState(platform)).settings;
+  assert.equal(initial.fontSizePercent, 100);
+  assert.equal(initial.reduceTransparency, false);
+  const updated = (await saveSettingsState({ fontSizePercent: 113, reduceTransparency: true }, platform)).settings;
+  assert.deepEqual(calls.at(-1), { font_size_percent: 113, reduce_transparency: true });
+  assert.equal(updated.fontSizePercent, 113);
+  assert.equal(updated.reduceTransparency, true);
+  await saveSettingsState({ theme: 'light' }, platform);
+  const restored = (await saveSettingsState({ reduceTransparency: false }, platform)).settings;
+  assert.equal(restored.fontSizePercent, 113);
+  assert.equal(restored.reduceTransparency, false);
+  assert.deepEqual(calls.at(-1), { reduce_transparency: false });
+  Object.assign(settings, { font_size_percent: 250, reduce_transparency: 'yes' });
+  const invalid = (await loadSettingsState(platform)).settings;
+  assert.equal(invalid.fontSizePercent, 100);
+  assert.equal(invalid.reduceTransparency, false);
+});
+
 test('Chinese font choice uses the canonical JSON field and survives unrelated saves', async () => {
   let settings = {};
   const calls = [];

@@ -61,6 +61,36 @@ test('sleep chart preference persists and unrelated old-dialog saves do not repl
   }
 });
 
+test('appearance preferences survive desktop bootstrap and reject invalid writes', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'vantage-appearance-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runtimePaths = Object.fromEntries(['config', 'history', 'log', 'plot', 'cache', 'runtime', 'migration', 'data'].map(key => [`${key}Dir`, path.join(root, key)]));
+  const initial = loadSettings(runtimePaths);
+  assert.equal(initial.font_size_percent, 100);
+  assert.equal(initial.reduce_transparency, false);
+  saveSettingsPayload({ runtimePaths, payload: { displayLanguage: 'en-US', reduceTransparency: true } });
+  for (const size of [85, 113, 150]) {
+    const state = saveSettingsPayload({ runtimePaths, payload: { fontSizePercent: size } });
+    assert.equal(state.settings.fontSizePercent, size);
+    assert.equal(state.settings.reduceTransparency, true);
+    assert.equal(state.settings.displayLanguage, 'en-US');
+    saveSettingsPayload({ runtimePaths, payload: { theme: 'light' } });
+    assert.equal(loadSettings(runtimePaths).font_size_percent, size);
+    assert.equal(loadSettings(runtimePaths).reduce_transparency, true);
+  }
+  saveSettingsPayload({ runtimePaths, payload: { reduceTransparency: false } });
+  const file = path.join(runtimePaths.configDir, 'settings.json');
+  const before = readFileSync(file, 'utf8');
+  assert.equal(JSON.parse(before).reduce_transparency, false);
+  for (const fontSizePercent of [84, 151, null, 99.2, true, '125']) {
+    assert.throws(() => saveSettingsPayload({ runtimePaths, payload: { fontSizePercent } }), /fontSizePercent/);
+  }
+  for (const reduceTransparency of [0, 1, null, 'false']) {
+    assert.throws(() => saveSettingsPayload({ runtimePaths, payload: { reduceTransparency } }), /reduceTransparency/);
+  }
+  assert.equal(readFileSync(file, 'utf8'), before);
+});
+
 test('Chinese font preference persists independently of theme and display language', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'vantage-font-'));
   const runtimePaths = Object.fromEntries(['config', 'history', 'log', 'plot', 'cache', 'runtime', 'migration', 'data'].map(key => [`${key}Dir`, path.join(root, key)]));
@@ -342,6 +372,8 @@ test('saveSettingsPayload persists general settings and provider config', () => 
     action_plan_check_interval_minutes: 60,
     sleep_chart_mode: 'segments',
     chinese_font_family: 'microsoft-yahei',
+    font_size_percent: 100,
+    reduce_transparency: false,
     clothing_workbook_path: '',
     voice_provider_mode: 'custom',
     voice_base_url: 'https://voice.example.invalid/v1',
@@ -719,6 +751,8 @@ test('saveOnboardingCompletion persists settings and provider config', () => {
     action_plan_check_interval_minutes: 60,
     sleep_chart_mode: 'segments',
     chinese_font_family: 'microsoft-yahei',
+    font_size_percent: 100,
+    reduce_transparency: false,
     clothing_workbook_path: '',
     voice_provider_mode: 'inherit_ai',
     voice_base_url: '',
@@ -817,6 +851,8 @@ test('saveOnboardingCompletion preserves every formal setting while migrating fu
     action_plan_check_interval_minutes: 60,
     sleep_chart_mode: 'segments',
     chinese_font_family: 'microsoft-yahei',
+    font_size_percent: 100,
+    reduce_transparency: false,
     clothing_workbook_path: '',
     voice_provider_mode: 'custom',
     voice_base_url: 'https://voice.example.invalid/v1',

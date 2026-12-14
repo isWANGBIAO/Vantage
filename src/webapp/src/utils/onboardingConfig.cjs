@@ -1,7 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const { TextDecoder } = require('node:util');
-const { MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES } = require('./automationLimits.cjs');
+const {
+  MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES, DEFAULT_FONT_SIZE_PERCENT, isValidFontSizePercent,
+} = require('./automationLimits.cjs');
 
 const DEFAULT_SETTINGS = {
   version: 2,
@@ -14,6 +16,8 @@ const DEFAULT_SETTINGS = {
   action_plan_check_interval_minutes: 60,
   sleep_chart_mode: 'segments',
   chinese_font_family: 'microsoft-yahei',
+  font_size_percent: DEFAULT_FONT_SIZE_PERCENT,
+  reduce_transparency: false,
   clothing_workbook_path: '',
   voice_provider_mode: 'inherit_ai',
   voice_base_url: '',
@@ -210,6 +214,9 @@ function sanitizeSettings(payload) {
       ? safePayload.action_plan_check_interval_minutes : 60,
     chinese_font_family: ['microsoft-yahei', 'noto-sans-sc', 'microsoft-jhenghei', 'pingfang-sc'].includes(safePayload.chinese_font_family)
       ? safePayload.chinese_font_family : DEFAULT_SETTINGS.chinese_font_family,
+    font_size_percent: isValidFontSizePercent(safePayload.font_size_percent)
+      ? safePayload.font_size_percent : DEFAULT_SETTINGS.font_size_percent,
+    reduce_transparency: safePayload.reduce_transparency === true,
     sleep_chart_mode: ['total', 'segments', 'monthly', 'rolling'].includes(safePayload.sleep_chart_mode)
       ? safePayload.sleep_chart_mode : DEFAULT_SETTINGS.sleep_chart_mode,
     clothing_workbook_path: typeof safePayload.clothing_workbook_path === 'string' ? safePayload.clothing_workbook_path : '',
@@ -538,6 +545,8 @@ function buildSettingsState({
       actionPlanCheckIntervalMinutes: settings.action_plan_check_interval_minutes,
       sleepChartMode: settings.sleep_chart_mode,
       chineseFontFamily: settings.chinese_font_family,
+      fontSizePercent: settings.font_size_percent,
+      reduceTransparency: settings.reduce_transparency,
       clothingWorkbookPath: settings.clothing_workbook_path || '',
       voiceProviderMode: settings.voice_provider_mode,
       voiceBaseUrl: settings.voice_base_url,
@@ -671,6 +680,12 @@ function saveSettingsPayload({
     && !['microsoft-yahei', 'noto-sans-sc', 'microsoft-jhenghei', 'pingfang-sc'].includes(safePayload.chineseFontFamily)) {
     throw new TypeError('chineseFontFamily must name a supported Chinese font');
   }
+  if (Object.hasOwn(safePayload, 'fontSizePercent') && !isValidFontSizePercent(safePayload.fontSizePercent)) {
+    throw new TypeError('fontSizePercent must be an integer from 85 to 150');
+  }
+  if (Object.hasOwn(safePayload, 'reduceTransparency') && typeof safePayload.reduceTransparency !== 'boolean') {
+    throw new TypeError('reduceTransparency must be a boolean');
+  }
   if (Object.prototype.hasOwnProperty.call(safePayload, 'sleepChartMode')
     && !['total', 'segments', 'monthly', 'rolling'].includes(safePayload.sleepChartMode)) {
     throw new TypeError('sleepChartMode must be total, segments, monthly, or rolling');
@@ -678,7 +693,8 @@ function saveSettingsPayload({
 
   saveSettings(runtimePaths, {
     ...currentSettings,
-    display_language: sanitizeDisplayLanguage(safePayload.displayLanguage),
+    display_language: Object.hasOwn(safePayload, 'displayLanguage')
+      ? sanitizeDisplayLanguage(safePayload.displayLanguage) : currentSettings.display_language,
     theme: sanitizeTheme(
       Object.prototype.hasOwnProperty.call(safePayload, 'theme')
         ? safePayload.theme
@@ -706,6 +722,8 @@ function saveSettingsPayload({
       ? safePayload.actionPlanCheckIntervalMinutes : currentSettings.action_plan_check_interval_minutes,
     chinese_font_family: Object.prototype.hasOwnProperty.call(safePayload, 'chineseFontFamily')
       ? safePayload.chineseFontFamily : currentSettings.chinese_font_family,
+    font_size_percent: safePayload.fontSizePercent ?? currentSettings.font_size_percent,
+    reduce_transparency: safePayload.reduceTransparency ?? currentSettings.reduce_transparency,
     sleep_chart_mode: Object.prototype.hasOwnProperty.call(safePayload, 'sleepChartMode')
       ? safePayload.sleepChartMode : currentSettings.sleep_chart_mode,
     clothing_workbook_path: Object.prototype.hasOwnProperty.call(safePayload, 'clothingWorkbookPath')

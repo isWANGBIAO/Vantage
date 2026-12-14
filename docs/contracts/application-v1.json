@@ -1964,6 +1964,18 @@
               "title": "Chinese Font Family",
               "type": "string"
             },
+            "font_size_percent": {
+              "default": 100,
+              "maximum": 150,
+              "minimum": 85,
+              "title": "Font Size Percent",
+              "type": "integer"
+            },
+            "reduce_transparency": {
+              "default": false,
+              "title": "Reduce Transparency",
+              "type": "boolean"
+            },
             "clothing_workbook_path": {
               "default": "",
               "title": "Clothing Workbook Path",
@@ -3189,6 +3201,16 @@
             "microsoft-jhenghei",
             "pingfang-sc"
           ]
+        },
+        "font_size_percent": {
+          "type": "integer",
+          "description": "Interface text size as a percentage of the default.",
+          "minimum": 85,
+          "maximum": 150
+        },
+        "reduce_transparency": {
+          "type": "boolean",
+          "description": "Use opaque surfaces instead of translucent controls."
         },
         "clothing_workbook_path": {
           "type": "string",

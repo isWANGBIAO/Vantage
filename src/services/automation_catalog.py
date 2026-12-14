@@ -12,7 +12,13 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
-from src.core.user_config import MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES, SLEEP_CHART_MODES, CHINESE_FONT_FAMILIES
+from src.core.user_config import (
+    CHINESE_FONT_FAMILIES,
+    MAX_ACTION_PLAN_CHECK_INTERVAL_MINUTES,
+    MAX_FONT_SIZE_PERCENT,
+    MIN_FONT_SIZE_PERCENT,
+    SLEEP_CHART_MODES,
+)
 from src.services.clothing_models import ClothingRecord
 
 
@@ -863,6 +869,12 @@ OPERATIONS: tuple[Operation, ...] = (
             ),
             "sleep_chart_mode": _string("Sleep-chart display mode; daily observations remain visible.", enum=SLEEP_CHART_MODES),
             "chinese_font_family": _string("Explicit local Chinese font selection; no font download.", enum=CHINESE_FONT_FAMILIES),
+            "font_size_percent": _integer(
+                "Interface text size as a percentage of the default.",
+                minimum=MIN_FONT_SIZE_PERCENT,
+                maximum=MAX_FONT_SIZE_PERCENT,
+            ),
+            "reduce_transparency": _boolean("Use opaque surfaces instead of translucent controls."),
             "clothing_workbook_path": _string("Single clothing workbook path; empty uses the existing personal data root."),
             "body_analysis_enabled": _boolean("Enable local body-analysis startup scanning when configured."),
             "body_analysis_leg_dir": _string("Local leg-photo source directory; empty clears it."),

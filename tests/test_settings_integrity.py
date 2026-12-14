@@ -34,6 +34,9 @@ def settings_http(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("payload", [
     {"action_plan_auto_generate": "false"}, {"launch_at_login": 1},
+    {"font_size_percent": 84}, {"font_size_percent": 151}, {"font_size_percent": 100.5},
+    {"font_size_percent": "120"}, {"font_size_percent": True}, {"font_size_percent": None},
+    {"reduce_transparency": "false"}, {"reduce_transparency": 1}, {"reduce_transparency": None},
     {"display_language": []}, {"display_language": "invalid"}, {"theme": {}},
     {"theme_mode": "invalid"}, {"voice_provider_mode": "invalid"}, {"voice_base_url": []},
     {"voice_models": [1]}, {"voice_last_refreshed_at": True},
@@ -55,6 +58,27 @@ def test_settings_http_rejects_the_same_invalid_types_as_cli_mcp_without_writing
     response = http.put("/api/v1/settings", json=payload)
     assert response.status_code == 422, response.text
     assert {path.name: path.read_bytes() for path in root.iterdir()} == before
+
+
+def test_appearance_settings_preserve_each_other_and_unrelated_settings(settings_http):
+    http, root = settings_http
+    before = (root / "providers.json").read_bytes()
+    state = http.get("/api/v1/settings").json()["settings"]
+    assert state["font_size_percent"] == 100
+    assert state["reduce_transparency"] is False
+    for size in (85, 113, 150, 100):
+        response = http.put("/api/v1/settings", json={"font_size_percent": size, "reduce_transparency": True})
+        assert response.status_code == 200, response.text
+        assert response.json()["settings"]["font_size_percent"] == size
+        assert http.put("/api/v1/settings", json={"theme": "light"}).status_code == 200
+        saved = http.get("/api/v1/settings").json()["settings"]
+        assert saved["font_size_percent"] == size
+        assert saved["reduce_transparency"] is True
+        restored = http.put("/api/v1/settings", json={"reduce_transparency": False}).json()["settings"]
+        assert restored["font_size_percent"] == size
+        assert restored["reduce_transparency"] is False
+        assert restored["action_plan_auto_generate"] is False
+    assert (root / "providers.json").read_bytes() == before
 
 
 @pytest.mark.parametrize("value", [[], {}, None, "invalid", True])
