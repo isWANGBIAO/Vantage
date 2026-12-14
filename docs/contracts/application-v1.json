@@ -3482,6 +3482,11 @@
                           "description": "Input-only limit, excluding the reply.",
                           "minimum": 1
                         },
+                        "max_output_tokens": {
+                          "type": "integer",
+                          "description": "Maximum reply size advertised for this model.",
+                          "minimum": 1
+                        },
                         "context_window_tokens": {
                           "type": "integer",
                           "description": "Total input and output context window.",

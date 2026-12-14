@@ -60,7 +60,7 @@ def test_real_excel_two_round_input_is_bounded_and_keeps_first_round_context(tmp
     history = tmp_path / "history"
     history.mkdir()
     client = Mock()
-    client.get_prompt_budget.return_value = {"input_budget_tokens": 5000, "output_reserve_tokens": 200}
+    client.get_prompt_budget.return_value = {"input_budget_tokens": 5000, "output_reserve_tokens": 200, "source": "provider_model"}
     sent = []
 
     def bounded(messages, **kwargs):
@@ -93,7 +93,7 @@ def test_crossing_midnight_cannot_publish_yesterdays_inputs_as_todays_plan(tmp_p
     context.write_text('[]', encoding="utf-8")
     original = context.read_bytes()
     client = Mock()
-    client.get_prompt_budget.return_value = {"input_budget_tokens": 5000, "output_reserve_tokens": 200}
+    client.get_prompt_budget.return_value = {"input_budget_tokens": 5000, "output_reserve_tokens": 200, "source": "provider_model"}
     calls = 0
 
     def reply(messages, **kwargs):

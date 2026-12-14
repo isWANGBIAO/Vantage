@@ -150,9 +150,9 @@ test('provider capabilities retain known empty and unknown states through bootst
 
 test('per-model context and input limits survive desktop bootstrap and submission', t => {
   const { runtimePaths } = fixture(t);
-  const limits = { model: { max_input_tokens: 80_000, context_window_tokens: 100_000 } };
+  const limits = { model: { max_input_tokens: 80_000, context_window_tokens: 100_000, max_output_tokens: 8192 } };
   saveProviderConfig(runtimePaths, { providers: { primary: { model_token_limits: {
-    ...limits, unknown: { max_output_tokens: 512 }, invalid: { max_input_tokens: true },
+    ...limits, unknown: { unrecognized_limit: 512 }, invalid: { max_input_tokens: true },
   } } } });
   const providerConfig = loadProviderConfig(runtimePaths);
   assert.deepEqual(providerConfig.providers.primary.model_token_limits, limits);

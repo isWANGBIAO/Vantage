@@ -177,15 +177,24 @@ test('getActionPlanPromptContextWarning reports the largest per-request prompt o
   });
 });
 
-test('legacy records warn about the recommendation, not a proxy or model limit', () => {
-  const legacy = getActionPlanPromptContextWarning({
-    requests: [{ section: 'plan', prompt_tokens: 250001 }],
+test('old records without a per-request budget decision do not acquire a warning', () => {
+  for (const extra of [{}, {prompt_token_limit_exceeded: true}, {prompt_token_limit: 100000}]) {
+    assert.equal(getActionPlanPromptContextWarning({
+      requests: [{ section: 'plan', prompt_tokens: 400000, ...extra }],
+    }), null);
+  }
+});
+
+test('a recommendation uses the usable input budget recorded by the backend', () => {
+  const notice = getActionPlanPromptContextWarning({
+    requests: [{ section: 'plan', prompt_tokens: 218000, prompt_token_limit: 215184,
+      prompt_token_limit_source: 'vantage_recommendation', prompt_token_limit_exceeded: true }],
   });
   for (const lang of ['zh-CN', 'en-US']) {
-    const { title, message } = actionPlanStats.formatPromptContextWarning(legacy, translate.bind(null, lang));
+    const { title, message } = actionPlanStats.formatPromptContextWarning(notice, translate.bind(null, lang));
     assert.equal(title, lang === 'zh-CN' ? '超过 Vantage 建议值' : 'Prompt exceeds the Vantage recommendation');
-    assert.match(message, /250,001/);
-    assert.match(message, /250,000/);
+    assert.match(message, /218,000/);
+    assert.match(message, /215,184/);
     assert.doesNotMatch(message, /GPT|proxy|反代|代理|EOF/i);
   }
 });
@@ -209,7 +218,7 @@ test('the actual attempt selects its model, service and threshold, not a request
   });
   for (const lang of ['en-US', 'zh-CN']) {
     const { title, message } = actionPlanStats.formatPromptContextWarning(notice, translate.bind(null, lang));
-    assert.match(title, /input limit|模型输入上限/);
+    assert.match(title, /input budget|输入预算/);
     assert.match(message, /estimated 65,000|约 65,000/);
     assert.match(message, /64,000/);
     assert.doesNotMatch(message, /GPT|proxy|反代|代理|EOF/i);

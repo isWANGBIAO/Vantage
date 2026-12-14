@@ -12,7 +12,6 @@ def test_resolve_prompt_budget_uses_provider_limit_before_global_fallback():
         context_window_tokens=100_000,
         output_reserve_tokens=20_000,
         protocol_overhead_tokens=2_000,
-        global_ceiling_tokens=250_000,
     )
 
     assert resolved["input_budget_tokens"] == 78_000
@@ -24,11 +23,10 @@ def test_resolve_prompt_budget_uses_250k_only_when_provider_limit_is_missing():
         context_window_tokens=None,
         output_reserve_tokens=20_000,
         protocol_overhead_tokens=2_000,
-        global_ceiling_tokens=250_000,
     )
 
     assert resolved["input_budget_tokens"] == 228_000
-    assert resolved["source"] == "fallback_global_ceiling"
+    assert resolved["source"] == "vantage_recommendation"
 
 
 def test_select_rows_keeps_priority_rows_and_newest_rows_without_exceeding_budget():

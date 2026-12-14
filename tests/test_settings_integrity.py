@@ -151,10 +151,10 @@ def test_discovered_input_limits_survive_settings_roundtrip_until_endpoint_or_ke
     monkeypatch.setattr(Config, "load_env", lambda: None)
     response = requests.Response()
     response.status_code = 200
-    response._content = b'{"data":[{"id":"synthetic","context_length":700000,"max_input_tokens":600000}]}'
+    response._content = b'{"data":[{"id":"synthetic","context_length":700000,"max_input_tokens":600000,"max_output_tokens":8192}]}'
     monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
     discovered = LLMClient.discover_models_for_config(route="primary", base_url="https://example.invalid/v1", api_key="synthetic-key")
-    limits = {"synthetic": {"context_window_tokens": 700_000, "max_input_tokens": 600_000}}
+    limits = {"synthetic": {"context_window_tokens": 700_000, "max_input_tokens": 600_000, "max_output_tokens": 8192}}
     assert discovered["model_token_limits"] == limits
     updated = http.put("/api/v1/settings", json={"provider_config": {"providers": {"primary": {
         "enabled": True, "model": "synthetic", "models": discovered["models"], "model_token_limits": limits,
@@ -162,10 +162,10 @@ def test_discovered_input_limits_survive_settings_roundtrip_until_endpoint_or_ke
     assert updated.status_code == 200, updated.text
     assert http.get("/api/v1/settings").json()["provider"]["providers"]["primary"]["model_token_limits"] == limits
     monkeypatch.setattr(requests, "get", lambda *a, **kw: pytest.fail("no extra lookup"))
-    assert LLMClient().get_prompt_warning_limit(provider_route="primary", model="synthetic") == 600_000
+    assert LLMClient().get_prompt_budget(requested_provider_route="primary", requested_model="synthetic")["input_budget_tokens"] == 600_000 - 2_048
     moved = http.put("/api/v1/settings", json={"provider_config": {"providers": {"primary": update}}})
     assert moved.status_code == 200, moved.text
-    assert LLMClient().get_prompt_warning_limit(provider_route="primary", model="synthetic") is None
+    assert LLMClient().get_prompt_budget(requested_provider_route="primary", requested_model="synthetic")["source"] == "vantage_recommendation"
 
 
 def test_inherited_provider_metadata_uses_backend_priority_with_integer_routes(settings_http):

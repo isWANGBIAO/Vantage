@@ -19,40 +19,49 @@ def estimate_tokens(text: str, tokenizer: Callable[[str], int] | None = None) ->
     return max(1, math.ceil(len(str(text)) / 3))
 
 
+def estimate_message_tokens(messages: list[dict]) -> int:
+    """Use the same complete-message estimate at planning and transport boundaries."""
+    return estimate_tokens(json.dumps(messages, ensure_ascii=False, separators=(",", ":")))
+
+
+# Only used when the actual route/model supplies neither an input nor a context limit.
+VANTAGE_RECOMMENDED_CONTEXT_TOKENS = 250_000
+DEFAULT_OUTPUT_RESERVE_TOKENS = 32_768
+DEFAULT_PROTOCOL_OVERHEAD_TOKENS = 2_048
+
+
 def resolve_prompt_budget(
     *,
-    context_window_tokens: int | None,
-    output_reserve_tokens: int,
-    protocol_overhead_tokens: int,
-    global_ceiling_tokens: int,
+    context_window_tokens: int | None = None,
+    max_input_tokens: int | None = None,
+    output_reserve_tokens: int | None = None,
+    max_output_tokens: int | None = None,
+    protocol_overhead_tokens: int = DEFAULT_PROTOCOL_OVERHEAD_TOKENS,
 ) -> dict[str, Any]:
-    """Return the usable input budget and the source of the selected ceiling."""
-    try:
-        normalized_global = max(1, int(global_ceiling_tokens))
-    except (TypeError, ValueError):
-        normalized_global = 250_000
-
-    try:
-        normalized_context = int(context_window_tokens) if context_window_tokens else None
-    except (TypeError, ValueError):
-        normalized_context = None
-
-    if normalized_context and normalized_context > 0:
-        ceiling = min(normalized_global, normalized_context)
-        source = "provider_model"
-    else:
-        ceiling = normalized_global
-        source = "fallback_global_ceiling"
-
-    reserve = max(0, int(output_reserve_tokens or 0))
-    overhead = max(0, int(protocol_overhead_tokens or 0))
+    """Calculate the same usable input allowance for planning, sending and reporting."""
+    context = context_window_tokens
+    recommendation = context is None and max_input_tokens is None
+    if recommendation:
+        context = VANTAGE_RECOMMENDED_CONTEXT_TOKENS
+    reserve = output_reserve_tokens
+    if reserve is None:
+        reserve = DEFAULT_OUTPUT_RESERVE_TOKENS
+        if context is not None:
+            reserve = min(reserve, max(1, context // 4))
+    if max_output_tokens is not None:
+        reserve = min(reserve, max_output_tokens)
+    # A dedicated input limit already excludes the output window. Never subtract
+    # the reply from it; also obey the combined window if the service exposes both.
+    usable = [max_input_tokens] if max_input_tokens is not None else []
+    if context is not None:
+        usable.append(context - reserve)
     return {
-        "context_window_tokens": normalized_context,
-        "ceiling_tokens": ceiling,
+        "context_window_tokens": context_window_tokens,
+        "ceiling_tokens": context if context is not None else max_input_tokens,
         "output_reserve_tokens": reserve,
-        "protocol_overhead_tokens": overhead,
-        "input_budget_tokens": max(1, ceiling - reserve - overhead),
-        "source": source,
+        "protocol_overhead_tokens": protocol_overhead_tokens,
+        "input_budget_tokens": max(0, min(usable) - protocol_overhead_tokens),
+        "source": "vantage_recommendation" if recommendation else "provider_model",
     }
 
 

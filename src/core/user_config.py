@@ -435,7 +435,7 @@ def _coerce_model_token_limits(payload):
         if not isinstance(model, str) or not model.strip() or not isinstance(limits, dict):
             continue
         valid = {
-            key: value for key in ("max_input_tokens", "context_window_tokens")
+            key: value for key in ("max_input_tokens", "context_window_tokens", "max_output_tokens")
             if type(value := limits.get(key)) is int and value > 0
         }
         if valid:

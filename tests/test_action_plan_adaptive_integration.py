@@ -77,7 +77,7 @@ def test_normal_plan_uses_private_state_and_reuses_first_round_verbatim(tmp_path
     history.mkdir()
     (tmp_path / '2_今日行动计划.md').write_text('Daily requirements {current_time}', encoding='utf-8')
     client = Mock()
-    client.get_prompt_budget.return_value = {'input_budget_tokens': 5000, 'output_reserve_tokens': 50}
+    client.get_prompt_budget.return_value = {'input_budget_tokens': 5000, 'output_reserve_tokens': 50, 'source': 'provider_model'}
     sent = []
     def reply(messages, **kwargs):
         sent.append([dict(m) for m in messages])
@@ -100,7 +100,14 @@ def test_normal_plan_uses_private_state_and_reuses_first_round_verbatim(tmp_path
     assert state.is_relative_to(history)
     assert len(sent)==2 and sent[1][:len(sent[0])] == sent[0]
     assert sent[1][2] == {'role': 'assistant', 'content': 'Long-term complete answer'}
-    assert len(list(history.glob('action_plan_*.json'))) == 1
+    fixed_messages = [dict(m) for m in sent[1]]
+    fixed_messages[1]['content'] = fixed_messages[1]['content'].removeprefix('Complete initial input')
+    fixed_messages[2]['content'] = ''
+    assert build.call_args.kwargs['prompt_token_budget'] == 5000 - 50 - run_prompt.estimate_message_tokens(fixed_messages)
+    [saved] = history.glob('action_plan_*.json')
+    stats = json.loads(saved.read_text(encoding='utf-8'))['meta']['stats']
+    assert [r['prompt_token_limit'] for r in stats['requests']] == [5000, 5000]
+    assert stats['prompt_token_limit'] == 5000
 
 
 def test_adaptive_metadata_ignores_untrusted_footer_fields():

@@ -157,6 +157,7 @@ def _provider_entry_schema() -> dict[str, Any]:
                 "additionalProperties": {
                     "type": "object", "additionalProperties": False, "properties": {
                         "max_input_tokens": _integer("Input-only limit, excluding the reply.", minimum=1),
+                        "max_output_tokens": _integer("Maximum reply size advertised for this model.", minimum=1),
                         "context_window_tokens": _integer("Total input and output context window.", minimum=1),
                     },
                 },

@@ -299,7 +299,7 @@ function sanitizeProviderEntry(route, entry) {
   if (modelLimits && typeof modelLimits === 'object' && !Array.isArray(modelLimits)) {
     sanitized.model_token_limits = Object.fromEntries(Object.entries(modelLimits).flatMap(([id, limits]) => {
       if (!id.trim() || !limits || typeof limits !== 'object') return [];
-      const fields = ['max_input_tokens', 'context_window_tokens']
+      const fields = ['max_input_tokens', 'context_window_tokens', 'max_output_tokens']
         .filter(key => Number.isSafeInteger(limits[key]) && limits[key] > 0)
         .map(key => [key, limits[key]]);
       return fields.length ? [[id.trim(), Object.fromEntries(fields)]] : [];

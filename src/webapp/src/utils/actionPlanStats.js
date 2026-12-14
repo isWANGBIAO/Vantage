@@ -92,16 +92,17 @@ function normalizePromptContextWarning(source) {
     return null;
   }
 
-  const warning = source.prompt_context_warning && typeof source.prompt_context_warning === 'object'
+  const hasWarning = source.prompt_context_warning && typeof source.prompt_context_warning === 'object';
+  const warning = hasWarning
     ? source.prompt_context_warning
     : {};
   const limitSource = warning.limit_source ?? source.prompt_token_limit_source;
   // Older records stored the summed usage of all retries as a single prompt.
-  if (source.prompt_token_limit_exceeded === false
+  if (source.prompt_token_limit_exceeded === false || (!hasWarning && source.prompt_token_limit_exceeded !== true)
     || (Number(source.attempts) > 1 && (!limitSource || !warning.observed_prompt_tokens))) {
     return null;
   }
-  const limit = Number(warning.limit ?? source.prompt_token_limit ?? 250000);
+  const limit = Number(warning.limit ?? source.prompt_token_limit);
   const recorded = 'prompt_tokens' in warning ? warning.prompt_tokens : source.prompt_tokens;
   const observedPromptTokens = Number(
     warning.observed_prompt_tokens

@@ -342,9 +342,9 @@ class ActionPlanRequestStatsTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(stats["prompt_token_limit"], 250000)
+        self.assertEqual(stats["prompt_token_limit"], 215184)
         self.assertTrue(stats["prompt_token_limit_exceeded"])
-        self.assertEqual(stats["prompt_context_warning"]["limit"], 250000)
+        self.assertEqual(stats["prompt_context_warning"]["limit"], 215184)
         self.assertEqual(stats["prompt_context_warning"]["prompt_tokens"], 250001)
         self.assertEqual(stats["prompt_token_limit_source"], "vantage_recommendation")
 
@@ -357,9 +357,12 @@ class ActionPlanRequestStatsTests(unittest.TestCase):
                     {"content": "done", "model": "B", "provider_route": "backup",
                      "usage": {"prompt_tokens": 140000}},
                 ])
-                client.get_prompt_warning_limit = lambda *, model, provider_route, backup_limit=backup_limit: {
-                    ("A", "primary"): 400000, ("B", "backup"): backup_limit,
-                }[(model, provider_route)]
+                def budget(*, requested_model, requested_provider_route, backup_limit=backup_limit):
+                    limit = {("A", "primary"): 400000, ("B", "backup"): backup_limit}[
+                        (requested_model, requested_provider_route)
+                    ]
+                    return {"input_budget_tokens": limit, "source": "provider_model"}
+                client.get_prompt_budget = budget
                 result, _ = run_prompt.run_action_plan_round(
                     client=client, messages=[{"role": "user", "content": "test"}],
                     section="plan", model_override="A", provider_route="primary",
@@ -378,14 +381,6 @@ class ActionPlanRequestStatsTests(unittest.TestCase):
 
 
 class RunPromptTests(unittest.TestCase):
-    def test_estimate_action_plan_prompt_tokens_counts_tokens_not_characters(self):
-        prompt = "x" * 300
-        system = "y" * 60
-
-        estimated = run_prompt.estimate_action_plan_prompt_tokens(prompt, system)
-
-        self.assertEqual(estimated, 120)
-
     def test_format_chat_message_with_timestamp_prefixes_sent_time(self):
         formatted = run_prompt.format_chat_message_with_timestamp(
             "What time is it?",

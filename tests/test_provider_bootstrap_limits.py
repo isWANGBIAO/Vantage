@@ -46,6 +46,7 @@ def test_http_provider_limits_survive_packaged_startup_and_keep_budget(tmp_path,
 
     def budget():
         client = object.__new__(LLMClient)
+        client.model_parameter_config = {}
         client.providers = user_config.get_provider_chain_config()
         return client.get_prompt_budget()
 

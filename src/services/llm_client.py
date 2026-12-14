@@ -12,7 +12,7 @@ import requests
 from src.core.config import Config
 from src.core import user_config
 from src.services.model_call_recorder import SessionRecorder
-from src.utils.prompt_budget import resolve_prompt_budget
+from src.utils.prompt_budget import estimate_message_tokens, resolve_prompt_budget
 from src.utils.sensitive_data import redact_sensitive_text
 
 SYNC_REQUEST_TIMEOUT_SECONDS = 1200
@@ -28,9 +28,6 @@ FAST_SERVICE_TIER_VALUE = "priority"
 FAST_SERVICE_TIER_ALIASES = {"priority", "fast"}
 FAST_SERVICE_TIER_MODELS = {"gpt-5.5", "gpt-5.4", "gpt-5.4-mini"}
 NORMAL_STREAM_FINISH_REASONS = {"stop", "tool_calls", "function_call"}
-DEFAULT_GLM_MAX_OUTPUT_TOKENS = 32768
-DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING = 250_000
-DEFAULT_PROMPT_PROTOCOL_OVERHEAD_TOKENS = 2_048
 
 # Ordered reasoning levels, weakest first. Per-model tiers are declared in the
 # provider configuration; these constants only rank a requested level so it can
@@ -75,11 +72,12 @@ def _positive_token_counts(mapping, keys):
 
 def _advertised_token_limits(model_info):
     """Extract only explicit limits, never infer a capacity from the model name."""
-    inputs, contexts = [], []
+    inputs, contexts, outputs = [], [], []
     for fields in (model_info, model_info.get("metadata"), model_info.get("top_provider")):
         if not isinstance(fields, dict):
             continue
         inputs.extend(_positive_token_counts(fields, ("max_input_tokens", "input_token_limit")))
+        outputs.extend(_positive_token_counts(fields, ("max_output_tokens", "max_completion_tokens", "output_token_limit")))
         contexts.extend(_positive_token_counts(fields, (
             "context_window", "context_window_tokens", "context_length", "max_model_len",
         )))
@@ -88,6 +86,8 @@ def _advertised_token_limits(model_info):
         limits["max_input_tokens"] = min(inputs)
     if contexts:
         limits["context_window_tokens"] = min(contexts)
+    if outputs:
+        limits["max_output_tokens"] = min(outputs)
     return limits
 
 
@@ -101,60 +101,41 @@ class LLMClient:
         self.model_parameter_config = user_config.get_model_parameter_config()
         self.providers = self._build_provider_chain()
 
-    def get_prompt_budget(
-        self,
-        *,
-        requested_model=None,
-        requested_provider_route=None,
-        global_ceiling_tokens=DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING,
-        protocol_overhead_tokens=DEFAULT_PROMPT_PROTOCOL_OVERHEAD_TOKENS,
-    ):
-        """Resolve one conservative input budget for the complete provider chain."""
-        candidates = self._ordered_providers(requested_model, requested_provider_route)
-        known_contexts = [
-            int(provider["context_window_tokens"])
-            for provider in candidates
-            if provider.get("context_window_tokens")
-        ]
-        known_output_limits = [
-            int(provider["max_output_tokens"])
-            for provider in candidates
-            if provider.get("max_output_tokens")
-        ]
-        context_window = min(known_contexts) if known_contexts else None
-        output_reserve = min(known_output_limits) if known_output_limits else DEFAULT_GLM_MAX_OUTPUT_TOKENS
-        resolved = resolve_prompt_budget(
-            context_window_tokens=context_window,
-            output_reserve_tokens=output_reserve,
-            protocol_overhead_tokens=protocol_overhead_tokens,
-            global_ceiling_tokens=global_ceiling_tokens,
+    def get_prompt_budget(self, *, requested_model=None, requested_provider_route=None):
+        """Resolve the actual route/model; unrelated fallbacks never cap this request."""
+        model = (requested_model or "").strip()
+        route = (requested_provider_route or "").strip()
+        candidates = self._ordered_providers(model, route)
+        if route:
+            provider = self._find_provider(route) or {}
+        elif model:
+            provider = next((item for item in candidates
+                             if self._match_candidate_model(item.get("models") or [item.get("model")], model)
+                             or model in (item.get("model_token_limits") or {})), {})
+        else:
+            provider = candidates[0] if candidates else {}
+        models = provider.get("models") or [provider.get("model")]
+        if not model:
+            model = models[0]
+        else:
+            model = self._match_candidate_model(models, model) or model
+        route = route or provider.get("route")
+        declared = (provider.get("model_token_limits") or {}).get(model, {})
+        def limit(key):
+            return min(_positive_token_counts(provider, (key,)) + _positive_token_counts(declared, (key,)),
+                       default=None)
+        payload = self._apply_model_profile_payload(
+            self.model_parameter_config.get("sampling_defaults", {}), self._model_parameter_profile(model),
         )
-        resolved["source"] = "provider_chain" if known_contexts else resolved["source"]
-        resolved["candidate_routes"] = [provider.get("route") for provider in candidates]
-        resolved["candidate_models"] = [
-            (provider.get("models") or [provider.get("model")])[0] for provider in candidates
-        ]
+        resolved = resolve_prompt_budget(
+            context_window_tokens=limit("context_window_tokens"),
+            max_input_tokens=limit("max_input_tokens"),
+            max_output_tokens=limit("max_output_tokens"),
+            output_reserve_tokens=max(_positive_token_counts(payload, ("max_completion_tokens", "max_tokens")),
+                                      default=None),
+        )
+        resolved.update(candidate_routes=[route], candidate_models=[model])
         return resolved
-
-    def get_prompt_warning_limit(self, *, model, provider_route):
-        """Per-request warning only: lookup must not run discovery or consult a backup."""
-        provider = self._find_provider(provider_route)
-        if not provider or not model:
-            return None
-        declared = provider.get("model_token_limits", {}).get(model, {})
-        limits = _positive_token_counts(declared, ("max_input_tokens",))
-        windows = _positive_token_counts(provider, ("context_window_tokens",))
-        windows += _positive_token_counts(declared, ("context_window_tokens",))
-        if windows:
-            # Context includes the reply. Only reserve what the actual request
-            # asks for; an advertised maximum output size isn't a reservation.
-            profile = self._model_parameter_profile(model)
-            payload = self._apply_model_profile_payload(
-                self.model_parameter_config.get("sampling_defaults", {}), profile,
-            )
-            reserves = _positive_token_counts(payload, ("max_completion_tokens", "max_tokens"))
-            limits.append(max(1, min(windows) - max(reserves, default=0)))
-        return min(limits) if limits else None
 
     def _provider_from_env(
         self,
@@ -229,6 +210,11 @@ class LLMClient:
         if not left or not right:
             return False
         return left == right or self._normalize_model_alias(left) == self._normalize_model_alias(right)
+
+    def _match_candidate_model(self, models, requested_model):
+        if requested_model in models:
+            return requested_model
+        return next((model for model in models if self._models_match(model, requested_model)), None)
 
     def _extract_supported_parameters(self, model_item):
         if not isinstance(model_item, dict):
@@ -945,10 +931,7 @@ class LLMClient:
         models = [str(model) for model in (provider.get("models") or [provider.get("model")]) if model]
         requested_model = (requested_model or "").strip()
         if requested_model:
-            matched_model = next(
-                (candidate for candidate in models if self._models_match(candidate, requested_model)),
-                None,
-            )
+            matched_model = self._match_candidate_model(models, requested_model)
             if matched_model:
                 provider_snapshot["models"] = [matched_model] + [model for model in models if model != matched_model]
                 return provider_snapshot
@@ -978,10 +961,7 @@ class LLMClient:
 
         for provider in self.providers:
             models = [str(model) for model in (provider.get("models") or [provider.get("model")]) if model]
-            matched_model = next(
-                (candidate for candidate in models if self._models_match(candidate, requested_model)),
-                None,
-            )
+            matched_model = self._match_candidate_model(models, requested_model)
             if matched_model:
                 provider_snapshot = self._provider_with_requested_model_first(provider, matched_model)
                 prioritized.append(provider_snapshot)
@@ -1030,7 +1010,8 @@ class LLMClient:
 
         return catalog
 
-    def _post_with_failover(self, payload, stream=False, timeout=120, requested_model=None, requested_provider_route=None):
+    def _post_with_failover(self, payload, stream=False, timeout=120, requested_model=None, requested_provider_route=None,
+                            *, estimated_input_tokens=None):
         provider_chain = self._ordered_providers(requested_model, requested_provider_route)
         errors = []
 
@@ -1039,6 +1020,14 @@ class LLMClient:
             model_candidates = list(provider.get("models") or [provider["model"]])
 
             for index, model in enumerate(model_candidates):
+                budget = None
+                if estimated_input_tokens is not None:
+                    budget = self.get_prompt_budget(requested_model=model, requested_provider_route=provider["route"])
+                    limit = budget["input_budget_tokens"]
+                    if estimated_input_tokens > limit:
+                        errors.append(f"{provider['route']}[{model}]: skipped before sending "
+                                      f"({estimated_input_tokens} estimated input tokens > {limit} available)")
+                        continue
                 provider_payload = self._apply_model_capabilities_to_payload(
                     self._apply_provider_payload_overrides(
                         self._apply_model_settings(payload, model),
@@ -1048,6 +1037,12 @@ class LLMClient:
                     provider,
                     model,
                 )
+                if budget is not None:
+                    # Never send a larger explicit output request than the
+                    # allowance used to make room for it. Preserve omitted defaults.
+                    for field in ("max_completion_tokens", "max_tokens"):
+                        if any(v > budget["output_reserve_tokens"] for v in _positive_token_counts(provider_payload, (field,))):
+                            provider_payload[field] = budget["output_reserve_tokens"]
                 should_try_next_model = False
                 retry_count = 0
                 stream_options_retry_used = False
@@ -1238,6 +1233,9 @@ class LLMClient:
 
         start_time = time.time()
 
+        # Keep failover opt-in for Action Plan: other callers may send images,
+        # for which counting the base64 serialization would not estimate tokens.
+        input_tokens = estimate_message_tokens(messages) if source == "action_plan" else None
         if stream:
             return self._handle_stream(
                 payload,
@@ -1250,6 +1248,7 @@ class LLMClient:
                 requested_model,
                 requested_route,
                 service_tier,
+                estimated_input_tokens=input_tokens,
             )
         return self._handle_sync(
             payload,
@@ -1261,6 +1260,7 @@ class LLMClient:
             requested_model,
             requested_route,
             service_tier,
+            estimated_input_tokens=input_tokens,
         )
 
     def _build_session_recorder(
@@ -1353,6 +1353,7 @@ class LLMClient:
         requested_model=None,
         requested_route=None,
         service_tier=None,
+        *, estimated_input_tokens=None,
     ):
         try:
             response, used_model, used_route = self._post_with_failover(
@@ -1361,6 +1362,7 @@ class LLMClient:
                 timeout=SYNC_REQUEST_TIMEOUT_SECONDS,
                 requested_model=model,
                 requested_provider_route=requested_route,
+                estimated_input_tokens=estimated_input_tokens,
             )
             data = response.json()
 
@@ -1446,6 +1448,7 @@ class LLMClient:
         requested_model=None,
         requested_route=None,
         service_tier=None,
+        *, estimated_input_tokens=None,
     ):
         full_content = ""
         full_thinking = ""
@@ -1482,6 +1485,7 @@ class LLMClient:
                 timeout=STREAM_REQUEST_TIMEOUT_SECONDS,
                 requested_model=model,
                 requested_provider_route=requested_route,
+                estimated_input_tokens=estimated_input_tokens,
             )
             effective_reasoning_effort = self._effective_reasoning_effort_for_result(
                 used_route,

@@ -21,7 +21,7 @@ if __name__ == "__main__":
 
 from src.core.context import ContextManager, atomic_write_json, context_transaction, write_context_messages
 from src.services.action_plan_language import OUTPUT_LANGUAGE_ENV, resolve_action_plan_output_language
-from src.services.llm_client import DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING, LLMClient, StreamIncompleteError
+from src.services.llm_client import LLMClient, StreamIncompleteError
 from src.services.audio_service import AudioService, AudioTranscriptionError
 from src.services.model_call_recorder import get_session_usage_summary, normalize_usage
 from src.utils.data_loader import DataLoader
@@ -31,7 +31,7 @@ from src.utils.action_plan_stream import (
     emit_action_plan_stream_event,
 )
 from src.utils.generation_stats import build_generation_metadata
-from src.utils.prompt_budget import estimate_tokens
+from src.utils.prompt_budget import estimate_message_tokens, resolve_prompt_budget
 
 
 ACTION_PLAN_EMPTY_CONTENT_RETRY_COUNT = 1
@@ -69,8 +69,6 @@ DEFAULT_TODAY_ACTION_PLAN_TEMPLATE = (
     "and risks. Do not repeat the long-term analysis."
 )
 ACTION_PLAN_TIME_SERIES_START_DATE = "2025-01-01"
-ACTION_PLAN_DEFAULT_OUTPUT_RESERVE_TOKENS = 32_768
-ACTION_PLAN_DEFAULT_PROTOCOL_OVERHEAD_TOKENS = 2_048
 
 
 def _action_plan_output_contract(language: str, *, default_today_template: bool = False) -> str:
@@ -188,14 +186,11 @@ def _as_float_or_none(value):
 
 
 def _build_prompt_context_limit_metadata(*, client=None, model=None, provider_route=None,
-                                         prompt_tokens=None, estimated_prompt_tokens=None):
-    resolver = getattr(client, "get_prompt_warning_limit", None)
-    known_limit = (
-        resolver(model=model, provider_route=provider_route)
-        if callable(resolver) and model and provider_route else None
-    )
-    source = "provider_model" if known_limit else "vantage_recommendation"
-    limit = known_limit or DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING
+                                         prompt_tokens=None, estimated_prompt_tokens=None, budget=None):
+    if budget is None:
+        budget = _resolve_action_plan_prompt_budget(client, model, provider_route)
+    source = budget["source"]
+    limit = budget["input_budget_tokens"]
     observed_prompt_tokens = prompt_tokens if prompt_tokens is not None else estimated_prompt_tokens
     exceeded = observed_prompt_tokens is not None and observed_prompt_tokens > limit
     warning = None
@@ -247,11 +242,6 @@ def _build_prompt_context_limit_summary(request_stats):
         "prompt_token_limit_exceeded": warning is not None,
         "prompt_context_warning": warning,
     }
-
-
-def estimate_action_plan_prompt_tokens(prompt_text, system_text=""):
-    """Estimate the complete action-plan input, including the system message."""
-    return estimate_tokens(prompt_text) + estimate_tokens(system_text)
 
 
 def build_action_plan_request_stats(section, result):
@@ -354,15 +344,7 @@ def _resolve_action_plan_prompt_budget(client, model, provider_route):
     if callable(resolver):
         return resolver(requested_model=model, requested_provider_route=provider_route)
 
-    return {
-        "input_budget_tokens": max(
-            1,
-            DEFAULT_GLOBAL_PROMPT_TOKEN_CEILING
-            - ACTION_PLAN_DEFAULT_OUTPUT_RESERVE_TOKENS
-            - ACTION_PLAN_DEFAULT_PROTOCOL_OVERHEAD_TOKENS,
-        ),
-        "source": "fallback_global_ceiling",
-    }
+    return resolve_prompt_budget()
 
 
 def _build_action_plan_prompt_kwargs(prompt_budget_tokens):
@@ -380,10 +362,9 @@ def _action_plan_cache_layout_path(history_dir, prompt_path, time_path):
     return Path(history_dir) / "cache-layout" / f"action-plan-{digest}.json"
 
 
-def _validate_complete_action_plan_budget(client, messages, model, provider_route, *, reserve_tokens=0):
-    budget = _resolve_action_plan_prompt_budget(client, model, provider_route)
+def _validate_complete_action_plan_budget(budget, messages, *, reserve_tokens=0):
     limit = int(budget["input_budget_tokens"])
-    estimated = estimate_tokens(json.dumps(messages, ensure_ascii=False, separators=(",", ":"))) + max(0, int(reserve_tokens))
+    estimated = estimate_message_tokens(messages) + max(0, int(reserve_tokens))
     if estimated > limit:
         raise ValueError(
             f"Complete action-plan messages exceed input budget ({estimated} estimated > {limit}); "
@@ -409,7 +390,8 @@ def run_action_plan_round(
     metadata=None,
     emit=print,
 ):
-    estimated = _validate_complete_action_plan_budget(client, messages, model_override, provider_route)
+    selected_budget = _resolve_action_plan_prompt_budget(client, model_override, provider_route)
+    estimated = _validate_complete_action_plan_budget(selected_budget, messages)
     total_attempts = max_empty_content_retries + 1
     attempt_usages = []
     total_duration = 0.0
@@ -470,7 +452,8 @@ def run_action_plan_round(
         # Usage totals are additive for billing, but context limits apply to
         # individual requests, including a retry that used a different route.
         attempt_limits.append(_build_prompt_context_limit_metadata(
-            client=client, model=last_result.get("model"), provider_route=last_result.get("provider_route"),
+            client=client, model=last_result.get("model") or model_override,
+            provider_route=last_result.get("provider_route") or provider_route,
             prompt_tokens=normalize_usage(attempt_usage)["prompt_tokens"] or None,
             estimated_prompt_tokens=estimated,
         ))
@@ -801,38 +784,9 @@ def main():
             if output_language not in ACTION_PLAN_OUTPUT_LANGUAGES:
                 output_language = resolve_action_plan_output_language()
             
-            # Construct Prompt
             prompt_budget = _resolve_action_plan_prompt_budget(client, model_override, provider_route)
-            if args.prompt_file:
-                prompt_path = Path(args.prompt_file)
-                prompt_text = prompt_path.read_text(encoding="utf-8")
-            else:
-                personal_source = DataLoader.resolve_data_path("Prompt_Personal_Info.md")
-                time_source = DataLoader.resolve_data_path("Time.xlsx")
-                prompt_text = DataLoader.construct_prompt(
-                    personal_source,
-                    time_source,
-                    cache_layout_state_path=_action_plan_cache_layout_path(history_dir, personal_source, time_source),
-                    **_build_action_plan_prompt_kwargs(prompt_budget["input_budget_tokens"]),
-                )
-            prompt_text = f"{prompt_text}{LONG_TERM_PLAN_SCOPE}{_action_plan_output_contract(output_language)}"
-            prompt_cache_metadata = DataLoader.build_prompt_cache_metadata(prompt_text)
-            
-            # Clear previous context for fresh analysis? 
-            # Original script seemed to start fresh in "Normal Mode" but didn't explicitly clear if context file wasn't passed.
-            # But here we are using a persistent ContextManager by default.
-            # Let's create a *fresh* session for analysis to match original behavior, 
-            # or maybe we should just append? 
-            # Original behavior:
-            # "current_messages = [] ... add system ... add user"
-            # So it does NOT use previous context.
-            
-            analysis_messages = []
             sys_content = f"{DataLoader.get_system_prompt_content()}{ACTION_PLAN_SYSTEM_LANGUAGE_POLICY}"
-            analysis_messages.append({"role": "system", "content": sys_content})
-            analysis_messages.append({"role": "user", "content": prompt_text})
             action_plan_session_id = _create_new_context_session_id(context_mgr.context_file, "action_plan")
-            action_plan_msg = None
 
             action_plan_prompt_path = DataLoader.resolve_data_path("2_今日行动计划.md")
             if not action_plan_prompt_path.exists():
@@ -865,20 +819,36 @@ def main():
                 f"{_action_plan_output_contract(output_language, default_today_template=not has_private_template)}"
             )
 
-            # Round two must retain round one's complete answer. Reserve its
-            # configured output allowance and all known round-two records now,
-            # then recheck actual messages again at each round's send boundary.
+            # The shared history must fit *both* rounds. Book known instructions,
+            # round-two records and space for the first reply before loading it.
+            scope = LONG_TERM_PLAN_SCOPE + _action_plan_output_contract(output_language)
+            analysis_messages = [{"role": "system", "content": sys_content}, {"role": "user", "content": scope}]
+            round_two_tail = [{"role": "assistant", "content": ""}, {"role": "user", "content": action_plan_msg}]
+            first_reply_reserve = prompt_budget["output_reserve_tokens"]
+            fixed_cost = _validate_complete_action_plan_budget(
+                prompt_budget, analysis_messages + round_two_tail, reserve_tokens=first_reply_reserve,
+            )
+            if args.prompt_file:
+                prompt_text = Path(args.prompt_file).read_text(encoding="utf-8")
+            else:
+                personal_source = DataLoader.resolve_data_path("Prompt_Personal_Info.md")
+                prompt_text = DataLoader.construct_prompt(
+                    personal_source,
+                    time_data_path,
+                    cache_layout_state_path=_action_plan_cache_layout_path(history_dir, personal_source, time_data_path),
+                    **_build_action_plan_prompt_kwargs(prompt_budget["input_budget_tokens"] - fixed_cost),
+                )
+            prompt_text += scope
+            analysis_messages[1]["content"] = prompt_text
+            prompt_cache_metadata = DataLoader.build_prompt_cache_metadata(prompt_text)
             _validate_complete_action_plan_budget(
-                client,
-                analysis_messages + [{"role": "assistant", "content": ""}, {"role": "user", "content": action_plan_msg}],
-                model_override, provider_route,
-                reserve_tokens=prompt_budget.get("output_reserve_tokens", 0),
+                prompt_budget, analysis_messages + round_two_tail, reserve_tokens=first_reply_reserve,
             )
             
             print("正在生成长期行动计划，请稍候...")
             # === ROUND 1: Long-Term Action Plan ===
             # Emit initial stats
-            estimated_prompt_tokens = estimate_action_plan_prompt_tokens(prompt_text, sys_content)
+            estimated_prompt_tokens = estimate_message_tokens(analysis_messages)
             initial_stats = {
                 "turns": len(analysis_messages), # Estimate
                 "prompt_tokens": estimated_prompt_tokens,
@@ -891,7 +861,7 @@ def main():
                 "requests": [],
             }
             initial_stats.update(_build_prompt_context_limit_metadata(
-                client=client,
+                budget=prompt_budget,
                 model=next(iter(prompt_budget.get("candidate_models", ())), model_override),
                 provider_route=next(iter(prompt_budget.get("candidate_routes", ())), provider_route),
                 estimated_prompt_tokens=estimated_prompt_tokens,
