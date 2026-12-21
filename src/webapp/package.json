@@ -73,6 +73,7 @@
       "never-stop/core/**/*.cjs",
       "!never-stop/core/**/*.test.cjs",
       "never-stop/never_stop_execution_principles_v0_1.md",
+      "!**/*.{glb,gltf,blend,blend1,npz}",
       "!**/*.map"
     ],
     "extraResources": [
@@ -80,7 +81,8 @@
         "from": "../../build/backend-runtime/stage/VantageBackend",
         "to": "backend-runtime/VantageBackend",
         "filter": [
-          "**/*"
+          "**/*",
+          "!**/*.{glb,gltf,blend,blend1}"
         ]
       }
     ],

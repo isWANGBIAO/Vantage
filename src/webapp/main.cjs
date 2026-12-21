@@ -34,6 +34,7 @@ const { APP_SCHEME, APP_ORIGIN, APP_ENTRY_URL, APP_SCHEME_PRIVILEGES, installApp
 // Must precede app readiness; no CSP bypass or insecure web preferences.
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: APP_SCHEME_PRIVILEGES }]);
 const { resolveRuntimePaths, ensureRuntimeDirs } = require('./src/utils/runtimePaths.cjs');
+const { readAvatar } = require('./src/utils/avatarFile.cjs');
 const { applyLaunchAtLoginSetting } = require('./src/utils/autoLaunch.cjs');
 const { ensureBundledBackendReady, terminateBundledBackendProcess, resolveBundledBackendExecutable } = require('./src/utils/backendRuntime.cjs');
 const { resolveAppBuildInfo } = require('./src/utils/buildInfo.cjs');
@@ -221,6 +222,7 @@ function getPlatformDescriptor() {
             customTitleBar: process.platform === 'win32',
             openSettingsPath: true,
             pickLegacyRoot: true,
+            readAvatar: true,
             launchAtLogin: shouldManageLoginItem,
             cameraAccess: true,
             notifications: desktopNotifications.isSupported(),
@@ -611,6 +613,14 @@ ipcMain.handle('backend:wait-until-ready', async () => {
 ipcMain.handle('backend:configuration-request', async (event, method, apiPath, payload) => {
     if (event.sender !== mainWindow?.webContents) throw new Error('Unsupported renderer.');
     return requestBackendJson(method, apiPath, payload);
+});
+
+ipcMain.handle('platform:read-avatar', async (event) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame
+        || !isTrustedRendererDocument(event.senderFrame?.url)) throw new Error('Unsupported renderer.');
+    // The default development data directory is the public source checkout.
+    if (path.resolve(runtimePaths.dataDir) === path.resolve(projectRoot)) return { status: 'missing' };
+    return readAvatar(runtimePaths.dataDir);
 });
 
 let nativePreferencesInFlight = null;

@@ -44,6 +44,14 @@ test('package exposes frontend test and check scripts', () => {
   assert.equal(packageJson.scripts['electron:package'], 'electron-builder');
 });
 
+test('private avatar assets stay out of the desktop archive and backend resources', () => {
+  const { files, extraResources, nsis } = packageJson.build;
+  assert.ok(files.includes('!**/*.{glb,gltf,blend,blend1,npz}'));
+  const runtime = extraResources.find(entry => entry.to === 'backend-runtime/VantageBackend');
+  assert.ok(runtime.filter.includes('!**/*.{glb,gltf,blend,blend1}'));
+  assert.equal(nsis.deleteAppDataOnUninstall, false);
+});
+
 test('Never Stop ships inside Vantage, without a second desktop entry point', () => {
   assert.ok(packageJson.build.files.includes('never-stop/core/**/*.cjs'));
   assert.ok(packageJson.build.files.includes('never-stop/never_stop_execution_principles_v0_1.md'));

@@ -31,10 +31,12 @@ test('preload exposes a narrow platform contract without a parallel legacy bridg
   await exposed.vantagePlatform.applySavedPreferences();
   await exposed.vantagePlatform.waitUntilBackendReady();
   await exposed.vantagePlatform.pickBodyAnalysisDirectory('leg');
+  await exposed.vantagePlatform.readAvatar('ignored');
   assert.deepEqual(invocations, [
     ['backend:configuration-request', 'PUT', '/api/v1/settings', { theme: 'light' }],
     ['platform:apply-saved-preferences'],
     ['backend:wait-until-ready'],
     ['platform:pick-body-analysis-directory', 'leg'],
+    ['platform:read-avatar'],
   ]);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import FaceHistory from './FaceHistory';
 import ReactECharts from '../utils/echarts.js';
 import { useDisplayLanguage } from '../context/DisplayLanguageContext.jsx';
@@ -8,6 +8,8 @@ import { getPlatformAdapter } from '../utils/platformAdapter.js';
 import { assetPathForRecord, formatMetric, safeRecordName, visibleLegTrendSeries, visibleTrend } from '../utils/bodyAnalysisViewModel.js';
 import { chooseAndSaveDirectory, createBodyAnalysisPoller, environmentGuidance, requestOptionalInstall, shouldMountFaceHistory } from '../utils/bodyAnalysisActions.js';
 import { getChartTheme } from '../utils/chartTheme.js';
+
+const AvatarStudio = lazy(() => import('../avatar/AvatarStudio.jsx'));
 
 const DIRECTORY_FIELDS = {
   leg: 'bodyAnalysisLegDir',
@@ -240,16 +242,23 @@ export default function BodyAnalysis({ theme = 'dark' }) {
   const guidance = environmentGuidance(status);
 
   return (
-    <section style={{ padding: '1rem', minHeight: '100%' }}>
-      <h2>{t('body_analysis.title')}</h2>
-      <nav aria-label={t('body_analysis.subpages')} className="glass-segments" style={{ marginBottom: 16 }}>
+    <section style={{ padding: '0 1rem 1rem', minHeight: '100%' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1.25rem', marginBottom: 16 }}>
+        <h2 style={{ margin: 0 }}>{t('body_analysis.title')}</h2>
+        <nav aria-label={t('body_analysis.subpages')} className="glass-segments">
         {[
           ['dark-circles', 'body_analysis.tab.dark_circles'],
+          ['avatar', 'body_analysis.tab.avatar'],
           ['leg', 'body_analysis.tab.leg'],
           ['scalp', 'body_analysis.tab.scalp'],
         ].map(([key, label]) => <button type="button" key={key} aria-current={subtab === key ? 'page' : undefined} onClick={() => setSubtab(key)}>{t(label)}</button>)}
-      </nav>
-      {shouldMountFaceHistory(subtab) ? <FaceHistory isVisible /> : (
+        </nav>
+      </div>
+      {subtab === 'avatar' ? (
+        <Suspense fallback={<p role="status">{t('body_analysis.tab.avatar')}…</p>}>
+          <AvatarStudio />
+        </Suspense>
+      ) : shouldMountFaceHistory(subtab) ? <FaceHistory isVisible /> : (
         <>
           <div className="glass-panel" style={{ padding: 16, marginBottom: 16 }}>
             <h3>{t('body_analysis.local_setup')}</h3>

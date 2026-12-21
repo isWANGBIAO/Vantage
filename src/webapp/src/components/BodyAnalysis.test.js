@@ -13,6 +13,13 @@ test('body analysis contains dark-circle, leg-hair, and scalp subpages', () => {
   assert.match(source, /body_analysis\.tab\.scalp/);
 });
 
+test('the local avatar has an independent lazy page, not a SAM3 report', () => {
+  assert.match(source, /body_analysis\.tab\.avatar/);
+  assert.match(source, /lazy\(\(\) => import\('\.\.\/avatar\/AvatarStudio/);
+  assert.match(source, /subtab === 'avatar'/);
+  assert.match(source, /<AvatarStudio/);
+});
+
 test('body analysis uses backend status and structured report, not report HTML', () => {
   assert.match(source, /\/api\/v1\/body-analysis\/status/);
   assert.match(source, /\/api\/v1\/body-analysis\/report/);

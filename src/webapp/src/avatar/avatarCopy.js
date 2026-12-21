@@ -1,0 +1,43 @@
+const messages = {
+  title: ['数字分身', 'Digital Twin'],
+  studio: ['搭配', 'Style'],
+  layers: ['图层', 'Layers'],
+  skin: ['外观', 'Appearance'],
+  bones: ['骨骼', 'Skeleton'],
+  muscle: ['肌肉', 'Muscles'],
+  real: ['CT 重建', 'CT mesh'],
+  estimated: ['估算骨骼', 'Estimated bones'],
+  estimatedMuscle: ['估算肌肉', 'Estimated muscle'],
+  local: ['仅限本机', 'On device'],
+  note: ['仅预览造型，不判断尺码或松紧。', 'Style preview, not a size or fit assessment.'],
+  anatomy: ['仅作结构示意，未扫描区域为估算。', 'Illustrative only. Unscanned regions are estimates.'],
+  select: ['选择本机模型', 'Choose local model'],
+  missing: ['没有找到本机分身', 'No local avatar found'],
+  invalid: ['无法读取这个模型', 'Unsupported or damaged model'],
+  unavailable: ['暂时无法打开模型', 'Model unavailable'],
+  failed: ['无法绘制模型，请重试', 'Could not draw your avatar. Try again.'],
+  setup: ['使用 Vantage 分层 GLB（v1，最大 64 MB）。临时选择的文件只在当前页面使用。', 'Use a Vantage layered GLB (v1, up to 64 MB). Files you select are only used while this page is open.'],
+  path: ['自动读取：用户数据目录 / models / avatar / avatar.glb', 'Auto-load: user data / models / avatar / avatar.glb'],
+  retry: ['重新读取', 'Reload'],
+  loading: ['正在加载本机分身…', 'Loading local avatar…'],
+  software: ['兼容绘制', 'Compatibility mode'],
+  drag: ['拖动旋转 · 滚轮缩放 · Shift 拖动平移', 'Drag to rotate · Scroll to zoom · Shift-drag to pan'],
+  keyboard: ['方向键旋转，+ / − 缩放，Home 复位。', 'Arrow keys rotate, + / − zoom, Home resets the view.'],
+  front: ['正面', 'Front'], side: ['侧面', 'Side'], back: ['背面', 'Back'], face: ['面部', 'Face'],
+  zoomIn: ['放大', 'Zoom in'], zoomOut: ['缩小', 'Zoom out'], fit: ['全身', 'Fit to view'],
+  reset: ['还原搭配', 'Reset look'],
+  hair: ['发型', 'Hair'], top: ['上衣', 'Top'], bottom: ['下装', 'Bottoms'], shoes: ['鞋履', 'Shoes'],
+  HairOriginal: ['原发型', 'Original'], HairCrew: ['寸头', 'Crew cut'], HairSide: ['侧分', 'Side part'],
+  TopTee: ['圆领短袖', 'T-shirt'], TopSweat: ['卫衣', 'Sweatshirt'], TopPolo: ['Polo 衫', 'Polo'],
+  none: ['无上衣', 'No top'], BottomLong: ['直筒裤', 'Trousers'], BottomShort: ['休闲短裤', 'Shorts'],
+  Shorts: ['贴身短裤', 'Base shorts'], Sneakers: ['运动鞋', 'Sneakers'], Slides: ['拖鞋', 'Slides'],
+  pearl: ['米白', 'Pearl'], mist: ['雾蓝', 'Mist'], spruce: ['松绿', 'Spruce'], clay: ['陶红', 'Clay'],
+  sand: ['沙色', 'Sand'], indigo: ['靛蓝', 'Indigo'], slate: ['岩灰', 'Slate'], ink: ['墨黑', 'Ink'],
+  color: ['配色', 'colors'],
+  unsaved: ['搭配只在本次查看中保留。', 'This look will only be available for this visit.'],
+};
+
+export function avatarCopy(language) {
+  const index = language === 'en-US' ? 1 : 0;
+  return Object.fromEntries(Object.entries(messages).map(([key, values]) => [key, values[index]]));
+}

@@ -9,6 +9,7 @@ export function createPlatformAdapter(bridge = null) {
     openSettingsPath: available('openSettingsPath', bridge?.openSettingsPath),
     pickLegacyRoot: available('pickLegacyRoot', bridge?.pickLegacyRoot),
     pickBodyAnalysisDirectory: available('pickBodyAnalysisDirectory', bridge?.pickBodyAnalysisDirectory),
+    readAvatar: available('readAvatar', bridge?.readAvatar),
     launchAtLogin: descriptor.capabilities?.launchAtLogin === true,
     cameraAccess: available('cameraAccess', bridge?.requestCameraAccess),
     notifications: available('notifications', bridge?.showNotification),
@@ -21,6 +22,7 @@ export function createPlatformAdapter(bridge = null) {
     kind: descriptor.kind || 'browser',
     os: descriptor.os || null,
     capabilities,
+    readAvatar: () => capabilities.readAvatar ? bridge.readAvatar() : Promise.resolve({ status: 'missing' }),
     app: Object.freeze({ ...(descriptor.app || {}) }),
     backend: Object.freeze({
       connection: descriptor.backend || null,

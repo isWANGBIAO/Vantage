@@ -292,6 +292,7 @@ contextBridge.exposeInMainWorld('vantagePlatform', {
     openSettingsPath: (key) => ipcRenderer.invoke('platform:open-settings-path', key),
     pickLegacyRoot: () => ipcRenderer.invoke('platform:pick-legacy-root'),
     pickBodyAnalysisDirectory: (kind) => ipcRenderer.invoke('platform:pick-body-analysis-directory', kind),
+    readAvatar: () => ipcRenderer.invoke('platform:read-avatar'),
     getSystemLocale: () => ipcRenderer.invoke('platform:get-system-locale'),
     setTitleBarTheme: (theme) => ipcRenderer.invoke('platform:set-title-bar-theme', theme),
     requestCameraAccess: () => primeRendererCameraAccess(),

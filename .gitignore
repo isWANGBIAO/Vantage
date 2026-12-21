@@ -161,3 +161,10 @@ migration/
 runtime/
 config/
 src/webapp/electron-dist/
+
+# Personal 3D assets belong in the Vantage user data directory.
+/models/avatar/
+*.glb
+*.gltf
+*.blend
+*.blend1
